@@ -17,6 +17,9 @@ config :trivia_buzzer, TriviaBuzzerWeb.Endpoint,
   secret_key_base: "KgMJx6XW3dbjlOlr2k0PQ7ztCeq5itpRH9EVdDRbiPhZHQQz568M6E/Rn4uIylAW",
   server: false
 
+# Don't run the periodic cleanup against the SQL sandbox.
+config :trivia_buzzer, TriviaBuzzer.Scheduler.CleanupScheduler, enabled: false
+
 # In test we don't send emails.
 config :trivia_buzzer, TriviaBuzzer.Mailer, adapter: Swoosh.Adapters.Test
 
