@@ -16,27 +16,25 @@ defmodule TriviaBuzzerWeb.HomeLive do
   def handle_event("join_game", %{"game_code" => game_code}, socket) do
     case Games.get_game_by_code(game_code) do
       nil ->
-        # Toast message will be handled by JavaScript
-        {:noreply, socket}
-      _game ->
-        {:noreply, redirect(socket, to: "/game/#{game_code}")}
+        {:noreply,
+         push_event(socket, "toast", %{
+           message: "Game not found. Please check the game code.",
+           type: "danger"
+         })}
+
+      game ->
+        {:noreply, redirect(socket, to: "/game/#{game.game_code}")}
     end
   end
 
   @impl true
   def handle_event("create_game", %{"game_name" => name}, socket) do
-    game_code = generate_game_code()
-    admin_token = generate_admin_token()
-    
-    case Games.create_game(%{
-      name: name,
-      game_code: game_code,
-      admin_token: admin_token
-    }) do
+    case Games.create_game_with_codes(name) do
       {:ok, game} ->
         {:noreply, redirect(socket, to: "/admin/#{game.admin_token}")}
-      {:error, _changeset} ->
-        {:noreply, put_flash(socket, :error, "Failed to create game")}
+
+      {:error, changeset} ->
+        {:noreply, put_flash(socket, :error, create_game_error(changeset))}
     end
   end
 
@@ -200,11 +198,17 @@ defmodule TriviaBuzzerWeb.HomeLive do
     """
   end
 
-  defp generate_game_code do
-    :crypto.strong_rand_bytes(3) |> Base.encode32(case: :lower, padding: false)
-  end
+  defp create_game_error(changeset) do
+    case changeset.errors[:name] do
+      {_message, opts} ->
+        case opts[:validation] do
+          :required -> "Please enter a game name"
+          :length -> "Game names can be at most 100 characters long"
+          _ -> "Failed to create game"
+        end
 
-  defp generate_admin_token do
-    :crypto.strong_rand_bytes(16) |> Base.url_encode64(padding: false)
+      nil ->
+        "Failed to create game"
+    end
   end
 end

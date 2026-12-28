@@ -19,9 +19,19 @@ defmodule TriviaBuzzer.Games.Game do
   def changeset(game, attrs) do
     game
     |> cast(attrs, [:name, :game_code, :admin_token, :state, :winner_id])
+    |> trim_name()
     |> validate_required([:name, :game_code, :admin_token])
+    |> validate_length(:name, max: 100, count: :codepoints)
     |> validate_inclusion(:state, ["locked", "open", "buzzed"])
     |> unique_constraint(:game_code)
     |> unique_constraint(:admin_token)
+  end
+
+  # Only touches a name that is actually being changed.
+  defp trim_name(changeset) do
+    case fetch_change(changeset, :name) do
+      {:ok, name} when is_binary(name) -> put_change(changeset, :name, String.trim(name))
+      _ -> changeset
+    end
   end
 end

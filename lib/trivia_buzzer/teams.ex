@@ -5,17 +5,20 @@ defmodule TriviaBuzzer.Teams do
 
   import Ecto.Query, warn: false
   alias TriviaBuzzer.Repo
+  alias TriviaBuzzer.Players.Player
   alias TriviaBuzzer.Teams.{Team, TeamMembership}
 
   @doc """
-  Returns the list of teams for a game.
+  Returns the list of teams for a game, oldest first, with their players.
   """
   def list_teams_for_game(game_id) do
-    from(t in Team, 
+    from(t in Team,
       where: t.game_id == ^game_id,
+      order_by: [asc: t.inserted_at, asc: t.id],
       preload: [:players]
     )
     |> Repo.all()
+    |> Enum.map(fn team -> %{team | players: Enum.sort_by(team.players, & &1.id)} end)
   end
 
   @doc """
@@ -56,7 +59,7 @@ defmodule TriviaBuzzer.Teams do
   Deletes a team.
   """
   def delete_team(%Team{} = team) do
-    Repo.delete(team)
+    Repo.delete(team, stale_error_field: :id)
   end
 
   @doc """
@@ -95,16 +98,31 @@ defmodule TriviaBuzzer.Teams do
 
   @doc """
   Makes a player join a team. If the player is already in a team, they leave that team first.
-  """
-  def join_team(player_id, team_id) do
-    # First, remove player from any existing team
-    case get_player_team_membership(player_id) do
-      nil -> :ok
-      existing_membership -> delete_team_membership(existing_membership)
-    end
 
-    # Then create new membership
-    create_team_membership(%{player_id: player_id, team_id: team_id})
+  Both the player and the team must belong to the given game. The move happens in a
+  single transaction, so on `{:error, reason}` the player keeps their current team.
+  """
+  def join_team(game_id, player_id, team_id) do
+    Repo.transaction(fn ->
+      # Deleting first takes SQLite's write lock, so the checks below cannot go
+      # stale before the insert. A rollback restores the old membership.
+      from(tm in TeamMembership, where: tm.player_id == ^player_id) |> Repo.delete_all()
+
+      with {:team, true} <- {:team, in_game?(Team, team_id, game_id)},
+           {:player, true} <- {:player, in_game?(Player, player_id, game_id)},
+           {:ok, membership} <-
+             create_team_membership(%{player_id: player_id, team_id: team_id}) do
+        membership
+      else
+        {:team, false} -> Repo.rollback(:team_not_found)
+        {:player, false} -> Repo.rollback(:player_not_found)
+        {:error, changeset} -> Repo.rollback(changeset)
+      end
+    end)
+  end
+
+  defp in_game?(schema, id, game_id) do
+    from(r in schema, where: r.id == ^id and r.game_id == ^game_id) |> Repo.exists?()
   end
 
   @doc """
@@ -121,7 +139,7 @@ defmodule TriviaBuzzer.Teams do
   Gets all players in a team.
   """
   def get_team_players(team_id) do
-    from(p in TriviaBuzzer.Players.Player,
+    from(p in Player,
       join: tm in TeamMembership, on: tm.player_id == p.id,
       where: tm.team_id == ^team_id
     )
