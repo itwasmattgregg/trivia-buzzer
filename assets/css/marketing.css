@@ -1326,11 +1326,9 @@ body:has(.mk) .app-footer {
   @supports (animation-timeline: view()) {
     @keyframes mk-enter {
       from {
-        opacity: 0.2;
-        transform: translateY(1.5rem);
+        transform: translateY(2rem);
       }
       to {
-        opacity: 1;
         transform: none;
       }
     }
