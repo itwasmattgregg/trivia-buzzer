@@ -41,3 +41,6 @@ npm-debug.log
 /priv/dev.db-wal
 /priv/test*.db-shm
 /priv/test*.db-wal
+
+# macOS folder metadata
+.DS_Store
