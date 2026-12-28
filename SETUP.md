@@ -4,7 +4,7 @@
 
 Before running this Phoenix application, you need to install:
 
-1. **Elixir** (version 1.12 or later)
+1. **Elixir** (version 1.14 or later; 1.15+ recommended)
 2. **Erlang/OTP** (version 24 or later)
 3. **SQLite** (database will be created automatically)
 
