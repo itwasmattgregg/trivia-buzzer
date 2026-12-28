@@ -19,6 +19,13 @@ defmodule TriviaBuzzer.Players do
   end
 
   @doc """
+  Counts the players of a game.
+  """
+  def count_players_for_game(game_id) do
+    Repo.aggregate(from(p in Player, where: p.game_id == ^game_id), :count, :id)
+  end
+
+  @doc """
   Gets a single player.
   """
   def get_player!(id), do: Repo.get!(Player, id)
@@ -27,6 +34,7 @@ defmodule TriviaBuzzer.Players do
   Gets a single player by ID, returns nil if not found.
   """
   def get_player(id) when is_integer(id), do: Repo.get(Player, id)
+
   def get_player(id) when is_binary(id) do
     case Integer.parse(id) do
       {int_id, ""} -> get_player(int_id)

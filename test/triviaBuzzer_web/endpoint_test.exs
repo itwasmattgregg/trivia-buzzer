@@ -48,9 +48,26 @@ defmodule TriviaBuzzerWeb.EndpointTest do
     assert "https://static.cloudflareinsights.com" in csp["script-src"]
     assert "https://cloudflareinsights.com" in csp["connect-src"]
     assert "wss:" in csp["connect-src"]
-    assert "https://fonts.googleapis.com" in csp["style-src"]
-    assert "https://fonts.gstatic.com" in csp["font-src"]
+    # Fonts are self-hosted.
+    assert csp["font-src"] == ["'self'"]
     assert "https://ko-fi.com" in csp["frame-src"]
+  end
+
+  test "inline scripts and styles need a nonce that changes per request", %{conn: conn} do
+    [first, second] =
+      for _ <- 1..2 do
+        csp = conn |> get("/") |> csp_directives()
+
+        refute "'unsafe-inline'" in csp["script-src"]
+        refute "'unsafe-inline'" in csp["style-src"]
+        refute "'unsafe-eval'" in csp["script-src"]
+
+        assert ["'nonce-" <> _ = nonce] = Enum.filter(csp["script-src"], &(&1 =~ "nonce"))
+        assert nonce in csp["style-src"]
+        nonce
+      end
+
+    assert first != second
   end
 
   test "static files get the security headers", %{conn: conn} do

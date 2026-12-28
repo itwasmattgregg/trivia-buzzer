@@ -2,7 +2,7 @@
 <link phx-track-static rel="stylesheet" href={Routes.static_path(@socket, "/assets/marketing.css")}/>
 <div class="mk">
   <TriviaBuzzerWeb.MarketingComponents.site_header current="home" />
-  <p class="mk-flash mk-flash--info" role="alert" phx-click="lv:clear-flash" phx-value-key="info"><%= live_flash(@flash, :info) %></p>
-  <p class="mk-flash mk-flash--error" role="alert" phx-click="lv:clear-flash" phx-value-key="error"><%= live_flash(@flash, :error) %></p>
+  <p class="mk-flash mk-flash--info" role="alert" phx-click="lv:clear-flash" phx-value-key="info"><%= Phoenix.Flash.get(@flash, :info) %></p>
+  <p class="mk-flash mk-flash--error" role="alert" phx-click="lv:clear-flash" phx-value-key="error"><%= Phoenix.Flash.get(@flash, :error) %></p>
   <%= @inner_content %>
 </div>

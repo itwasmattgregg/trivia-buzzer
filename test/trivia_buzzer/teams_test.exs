@@ -57,4 +57,31 @@ defmodule TriviaBuzzer.TeamsTest do
     assert {:error, changeset} = Teams.create_team(%{name: "Red  ", game_id: game.id})
     assert %{name: ["has already been taken"]} = errors_on(changeset)
   end
+
+  describe "points" do
+    test "are changed in the database, so stale copies do not lose updates" do
+      team = team_fixture(game_fixture())
+
+      # Two host tabs both still hold the team with 0 points.
+      assert {:ok, %{points: 5}} = Teams.add_points(team, 5)
+      assert {:ok, %{points: 6}} = Teams.add_points(team, 1)
+      assert {:ok, %{points: 1}} = Teams.subtract_points(team, 5)
+      assert Teams.get_team!(team.id).points == 1
+    end
+
+    test "never go below zero" do
+      team = team_fixture(game_fixture())
+      {:ok, _} = Teams.add_points(team, 1)
+
+      assert {:ok, %{points: 0}} = Teams.subtract_points(team, 5)
+      assert Teams.get_team!(team.id).points == 0
+    end
+
+    test "return an error for a team that is gone" do
+      team = team_fixture(game_fixture())
+      {:ok, _} = Teams.delete_team(team)
+
+      assert {:error, :not_found} = Teams.add_points(team, 1)
+    end
+  end
 end

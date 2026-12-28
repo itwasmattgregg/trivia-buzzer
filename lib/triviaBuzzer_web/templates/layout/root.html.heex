@@ -4,10 +4,10 @@
     <meta charset="utf-8"/>
     <meta http-equiv="X-UA-Compatible" content="IE=edge"/>
     <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-    <meta name="csrf-token" content={csrf_token_value()}>
+    <meta name="csrf-token" content={get_csrf_token()}>
     
     <!-- SEO Meta Tags -->
-    <%= live_title_tag assigns[:page_title] || "Trivia Buzzer - Real-time trivia games with team management" %>
+    <.live_title><%= assigns[:page_title] || "Trivia Buzzer - Real-time trivia games with team management" %></.live_title>
     <meta name="description" content={assigns[:page_description] || "Create instant trivia games with real-time buzzers and team management. Perfect for online trivia nights, classroom quizzes, and team building events. No downloads required!"}/>
     <meta name="keywords" content="trivia, quiz, buzzer, real-time, team management, online trivia, classroom, team building, live trivia, interactive quiz"/>
     <meta name="author" content="Matt Gregg"/>

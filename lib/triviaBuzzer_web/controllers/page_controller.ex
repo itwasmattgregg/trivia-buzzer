@@ -23,7 +23,7 @@ defmodule TriviaBuzzerWeb.PageController do
 
   def support(conn, _params) do
     conn
-    |> put_layout("marketing.html")
+    |> put_layout({TriviaBuzzerWeb.LayoutView, :marketing})
     |> assign(:marketing_page, "support")
     |> assign(:page_title, "Support Trivia Buzzer - keep the buzzers free")
     |> assign(

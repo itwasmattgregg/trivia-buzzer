@@ -30,6 +30,7 @@ defmodule TriviaBuzzer.Teams do
   Gets a single team by ID, returns nil if not found.
   """
   def get_team(id) when is_integer(id), do: Repo.get(Team, id)
+
   def get_team(id) when is_binary(id) do
     case Integer.parse(id) do
       {int_id, ""} -> get_team(int_id)
@@ -73,7 +74,7 @@ defmodule TriviaBuzzer.Teams do
   Gets a player's team membership.
   """
   def get_player_team_membership(player_id) do
-    from(tm in TeamMembership, 
+    from(tm in TeamMembership,
       where: tm.player_id == ^player_id,
       preload: [:team]
     )
@@ -140,7 +141,8 @@ defmodule TriviaBuzzer.Teams do
   """
   def get_team_players(team_id) do
     from(p in Player,
-      join: tm in TeamMembership, on: tm.player_id == p.id,
+      join: tm in TeamMembership,
+      on: tm.player_id == p.id,
       where: tm.team_id == ^team_id
     )
     |> Repo.all()
@@ -148,18 +150,41 @@ defmodule TriviaBuzzer.Teams do
 
   @doc """
   Adds points to a team.
+
+  The change is applied in the database, so two host tabs adding points at the
+  same time both count.
   """
   def add_points(%Team{} = team, points) when is_integer(points) and points > 0 do
-    new_points = team.points + points
-    update_team(team, %{points: new_points})
+    change_points(team, dynamic([t], t.points + ^points))
   end
 
   @doc """
   Subtracts points from a team (minimum 0).
   """
   def subtract_points(%Team{} = team, points) when is_integer(points) and points > 0 do
-    new_points = max(0, team.points - points)
-    update_team(team, %{points: new_points})
+    change_points(team, dynamic([t], fragment("MAX(0, ? - ?)", t.points, ^points)))
+  end
+
+  defp change_points(%Team{id: id} = team, new_points) do
+    now = NaiveDateTime.utc_now() |> NaiveDateTime.truncate(:second)
+
+    query =
+      from(t in Team, where: t.id == ^id, update: [set: [points: ^new_points, updated_at: ^now]])
+
+    case Repo.update_all(query, []) do
+      {1, _} ->
+        {:ok, %{team | points: Repo.one!(from(t in Team, where: t.id == ^id, select: t.points))}}
+
+      {0, _} ->
+        {:error, :not_found}
+    end
+  end
+
+  @doc """
+  Counts the teams of a game.
+  """
+  def count_teams_for_game(game_id) do
+    Repo.aggregate(from(t in Team, where: t.game_id == ^game_id), :count, :id)
   end
 
   @doc """

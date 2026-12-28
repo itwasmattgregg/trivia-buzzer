@@ -1,12 +1,16 @@
 defmodule TriviaBuzzerWeb.PlayerLive do
   use TriviaBuzzerWeb, :live_view
 
-  alias TriviaBuzzer.{Games, Players, Teams}
+  alias TriviaBuzzer.{Games, Players, RateLimiter, Teams}
+  alias TriviaBuzzerWeb.ClientIP
   alias Phoenix.PubSub
 
   # Signs the token a browser keeps to get its player back after a reload.
   @token_salt "player session"
   @token_max_age 172_800
+
+  # A cap on how many players one game can hold.
+  @max_players 200
 
   # SQLite's largest integer; anything above it cannot be a real id.
   @max_id 9_223_372_036_854_775_807
@@ -19,12 +23,21 @@ defmodule TriviaBuzzerWeb.PlayerLive do
         player: nil,
         winner: nil,
         teams: [],
+        rate_limited: false,
         game_code: Games.normalize_game_code(game_code),
         player_name: player_name_param(params)
       )
 
-    case Games.get_game_by_code(game_code) do
+    ip = ClientIP.from_socket(socket)
+
+    case lookup_game(game_code, ip) do
+      {:error, :rate_limited} ->
+        {:ok, assign(socket, rate_limited: true)}
+
       nil ->
+        # Wrong codes count towards a per-client limit, so codes cannot be
+        # guessed in bulk. Counted once per visit, on the plain page request.
+        unless connected?(socket), do: RateLimiter.hit(:game_lookup_miss, ip)
         {:ok, socket}
 
       game ->
@@ -223,8 +236,25 @@ defmodule TriviaBuzzerWeb.PlayerLive do
     assign(socket, game: updated_game, winner: winner)
   end
 
+  defp lookup_game(game_code, ip) do
+    with :ok <- RateLimiter.check(:game_lookup_miss, ip) do
+      Games.get_game_by_code(game_code)
+    end
+  end
+
+  defp create_player(game_id, name) do
+    if Players.count_players_for_game(game_id) >= @max_players do
+      {:error, :game_full}
+    else
+      Players.create_player(%{name: name, game_id: game_id})
+    end
+  end
+
   defp join_game(socket, name) do
-    case Players.create_player(%{name: name, game_id: socket.assigns.game.id}) do
+    case create_player(socket.assigns.game.id, name) do
+      {:error, :game_full} ->
+        put_flash(socket, :error, "This game is full (#{@max_players} players).")
+
       {:ok, player} ->
         broadcast(socket, {:player_joined, player})
         token = Phoenix.Token.sign(TriviaBuzzerWeb.Endpoint, @token_salt, player.id)
@@ -447,11 +477,19 @@ defmodule TriviaBuzzerWeb.PlayerLive do
         <% end %>
       <% else %>
         <div class="glass-card not-found">
-          <h2>Game not found</h2>
-          <p>
-            We couldn't find a game with code <%= @game_code %>. Check the code with your host -
-            games are removed about a day after they are created.
-          </p>
+          <%= if @rate_limited do %>
+            <h2>Too many attempts</h2>
+            <p>
+              Too many wrong game codes were tried from your network. Please wait a minute,
+              then check the code with your host and try again.
+            </p>
+          <% else %>
+            <h2>Game not found</h2>
+            <p>
+              We couldn't find a game with code <%= @game_code %>. Check the code with your host -
+              games are removed about a day after they are created.
+            </p>
+          <% end %>
           <a href="/" class="btn btn-primary">Back to home</a>
         </div>
       <% end %>

@@ -1,7 +1,8 @@
 defmodule TriviaBuzzerWeb.HomeLive do
   use TriviaBuzzerWeb, :live_view
 
-  alias TriviaBuzzer.Games
+  alias TriviaBuzzer.{Games, RateLimiter}
+  alias TriviaBuzzerWeb.ClientIP
 
   @impl true
   def mount(_params, _session, socket) do
@@ -9,34 +10,46 @@ defmodule TriviaBuzzerWeb.HomeLive do
      assign(socket,
        game_code: "",
        game_name: "",
-       flash_message: nil
-     ), layout: {TriviaBuzzerWeb.LayoutView, "marketing_live.html"}}
+       flash_message: nil,
+       client_ip: ClientIP.from_socket(socket)
+     ), layout: {TriviaBuzzerWeb.LayoutView, :marketing_live}}
   end
 
   @impl true
   def handle_event("join_game", %{"game_code" => game_code}, socket) do
-    case Games.get_game_by_code(game_code) do
-      nil ->
-        {:noreply,
-         push_event(socket, "toast", %{
-           message: "Game not found. Please check the game code.",
-           type: "danger"
-         })}
+    ip = socket.assigns.client_ip
 
-      game ->
-        {:noreply, redirect(socket, to: "/game/#{game.game_code}")}
+    with :ok <- RateLimiter.check(:game_lookup_miss, ip),
+         %{} = game <- Games.get_game_by_code(game_code) do
+      {:noreply, redirect(socket, to: "/game/#{game.game_code}")}
+    else
+      nil ->
+        # Only wrong codes count towards the limit.
+        RateLimiter.hit(:game_lookup_miss, ip)
+        {:noreply, toast(socket, "Game not found. Please check the game code.")}
+
+      {:error, :rate_limited} ->
+        {:noreply, toast(socket, "Too many wrong codes. Please wait a minute and try again.")}
     end
   end
 
   @impl true
   def handle_event("create_game", %{"game_name" => name}, socket) do
-    case Games.create_game_with_codes(name) do
-      {:ok, game} ->
-        {:noreply, redirect(socket, to: "/admin/#{game.admin_token}")}
+    with :ok <- RateLimiter.hit(:create_game, socket.assigns.client_ip),
+         {:ok, game} <- Games.create_game_with_codes(name) do
+      {:noreply, redirect(socket, to: "/admin/#{game.admin_token}")}
+    else
+      {:error, :rate_limited} ->
+        message = "You have created a lot of games. Please try again in a little while."
+        {:noreply, put_flash(socket, :error, message)}
 
       {:error, changeset} ->
         {:noreply, put_flash(socket, :error, create_game_error(changeset))}
     end
+  end
+
+  defp toast(socket, message) do
+    push_event(socket, "toast", %{message: message, type: "danger"})
   end
 
   @impl true

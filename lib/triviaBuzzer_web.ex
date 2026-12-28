@@ -35,7 +35,7 @@ defmodule TriviaBuzzerWeb do
 
       # Import convenience functions from controllers
       import Phoenix.Controller,
-        only: [get_flash: 1, get_flash: 2, view_module: 1, view_template: 1]
+        only: [get_csrf_token: 0, view_module: 1, view_template: 1]
 
       # Include shared imports and aliases for views
       unquote(view_helpers())
@@ -45,7 +45,7 @@ defmodule TriviaBuzzerWeb do
   def live_view do
     quote do
       use Phoenix.LiveView,
-        layout: {TriviaBuzzerWeb.LayoutView, "live.html"}
+        layout: {TriviaBuzzerWeb.LayoutView, :live}
 
       unquote(view_helpers())
     end
@@ -86,11 +86,11 @@ defmodule TriviaBuzzerWeb do
 
   defp view_helpers do
     quote do
-      # Use all HTML functionality (forms, tags, etc)
-      use Phoenix.HTML
+      # HTML escaping functionality
+      import Phoenix.HTML
 
-      # Import LiveView and .heex helpers (live_render, live_patch, <.form>, etc)
-      import Phoenix.LiveView.Helpers
+      # Function components and .heex helpers (live_render, <.form>, <.live_title>, etc)
+      import Phoenix.Component
 
       # Import basic rendering functionality (render, render_layout, etc)
       import Phoenix.View

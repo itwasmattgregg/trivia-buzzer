@@ -11,6 +11,9 @@ defmodule TriviaBuzzer.Repo.Migrations.CreateTeamMemberships do
 
     create index(:team_memberships, [:player_id])
     create index(:team_memberships, [:team_id])
-    create unique_index(:team_memberships, [:player_id], name: :team_memberships_player_id_unique_index)
+
+    create unique_index(:team_memberships, [:player_id],
+             name: :team_memberships_player_id_unique_index
+           )
   end
 end
