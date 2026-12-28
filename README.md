@@ -56,6 +56,28 @@ The app uses SQLite. `mix ecto.setup` creates the database, runs migrations, and
 - **Team Restrictions**: Cannot switch teams during active gameplay
 - **Visual Feedback**: Clear indicators for team membership and availability
 
+## Data Retention
+
+Games, along with all their players and teams, are deleted automatically about 24 hours after they are created.
+
+## Development
+
+```bash
+mix test     # run the test suite
+mix format   # format the code
+```
+
+Where things live:
+
+- `lib/trivia_buzzer/`: games, players and teams (contexts and schemas), and the cleanup of old games
+- `lib/triviaBuzzer/`: application startup, database repo and release tasks
+- `lib/triviaBuzzer_web/`: endpoint, router, LiveViews (`liveviews/`), controllers and templates
+- `assets/`: JavaScript and CSS
+- `priv/repo/migrations/`: database migrations
+- `test/`: tests
+
+See DEPLOYMENT.md for deploying to Fly.io.
+
 ## Learn more
 
   * Official website: https://www.phoenixframework.org/
