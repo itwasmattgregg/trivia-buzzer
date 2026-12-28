@@ -4,7 +4,7 @@
 
 Before running this Phoenix application, you need to install:
 
-1. **Elixir** (version 1.14 or later; 1.15+ recommended)
+1. **Elixir** (version 1.15 or later, which is what the `ecto_sqlite3` database adapter asks for)
 2. **Erlang/OTP** (version 24 or later)
 3. **SQLite** (database will be created automatically)
 
@@ -45,7 +45,7 @@ sudo apt-get install sqlite3 libsqlite3-dev
 ```
 
 #### On Windows:
-SQLite comes bundled with Erlang/OTP, no separate installation needed.
+No separate installation is needed: SQLite is compiled in by the `exqlite` dependency when you run `mix deps.get` and `mix compile`.
 
 ## Setup Instructions
 
@@ -126,10 +126,11 @@ mix ecto.migrate
 The SQLite database lives at `priv/dev.db` (dev) or `priv/test.db` (test). Deleting that file and running `mix ecto.setup` gives you a fresh database.
 
 ### Port Issues:
-If port 4000 is in use, you can change it by setting the PORT environment variable:
-```bash
-PORT=4001 mix phx.server
+If port 4000 is in use, change the development port in `config/dev.exs`:
+```elixir
+http: [ip: {127, 0, 0, 1}, port: 4001],
 ```
+The `PORT` environment variable is only read in production (`config/runtime.exs`).
 
 ### Dependencies Issues:
 ```bash
