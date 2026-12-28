@@ -42,8 +42,10 @@ defmodule TriviaBuzzerWeb.Endpoint do
   plug Plug.RequestId
   plug Plug.Telemetry, event_prefix: [:phoenix, :endpoint]
 
+  # No multipart parser: the app has no file uploads, and leaving it out keeps
+  # anonymous requests away from the multipart parsing code.
   plug Plug.Parsers,
-    parsers: [:urlencoded, :multipart, :json],
+    parsers: [:urlencoded, :json],
     pass: ["*/*"],
     json_decoder: Phoenix.json_library()
 
