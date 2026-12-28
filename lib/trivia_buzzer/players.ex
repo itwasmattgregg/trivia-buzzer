@@ -8,10 +8,13 @@ defmodule TriviaBuzzer.Players do
   alias TriviaBuzzer.Players.Player
 
   @doc """
-  Returns the list of players for a game.
+  Returns the list of players for a game, in the order they joined.
   """
   def list_players_for_game(game_id) do
-    from(p in Player, where: p.game_id == ^game_id)
+    from(p in Player,
+      where: p.game_id == ^game_id,
+      order_by: [asc: p.inserted_at, asc: p.id]
+    )
     |> Repo.all()
   end
 
@@ -29,6 +32,13 @@ defmodule TriviaBuzzer.Players do
       {int_id, ""} -> get_player(int_id)
       _ -> nil
     end
+  end
+
+  @doc """
+  Gets a player by ID, but only if they belong to the given game.
+  """
+  def get_player_in_game(game_id, player_id) do
+    Repo.get_by(Player, id: player_id, game_id: game_id)
   end
 
   @doc """
@@ -53,11 +63,21 @@ defmodule TriviaBuzzer.Players do
   Deletes a player.
   """
   def delete_player(%Player{} = player) do
-    Repo.delete(player)
+    Repo.delete(player, stale_error_field: :id)
   end
 
   def delete_player(id) when is_integer(id) do
     case Repo.get(Player, id) do
+      nil -> {:error, :not_found}
+      player -> delete_player(player)
+    end
+  end
+
+  @doc """
+  Deletes a player, but only if they belong to the given game.
+  """
+  def delete_player_in_game(game_id, player_id) do
+    case get_player_in_game(game_id, player_id) do
       nil -> {:error, :not_found}
       player -> delete_player(player)
     end
