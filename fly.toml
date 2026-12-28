@@ -9,13 +9,13 @@ processes = []
   source = "trivia_buzzer_data"
   destination = "/data"
 
-[deploy]
-  release_command = "/app/bin/migrate"
-
 [env]
   PHX_HOST = "triviabuzzer.fly.dev"
   PORT = "8080"
   PHX_SERVER = "true"
+  # Proxies in front of the app, for rate limiting by client address:
+  # 2 = Cloudflare in front of Fly.io, 1 = Fly.io only.
+  TRUSTED_PROXY_HOPS = "2"
 
 [experimental]
   allowed_public_ports = []

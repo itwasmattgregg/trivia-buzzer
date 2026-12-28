@@ -67,13 +67,20 @@ if config_env() == :prod do
   config :trivia_buzzer, TriviaBuzzer.Repo,
     database: database_path,
     pool_size: String.to_integer(System.get_env("POOL_SIZE") || "1"),
+    journal_mode: :delete,
     queue_target: 5_000,
     queue_interval: 1_000,
     timeout: 30_000
 end
 ```
 
-The pool size is deliberately `1`: SQLite locks the whole file for writes, and several connections can cause visibility issues after migrations.
+The pool size is deliberately `1`: SQLite locks the whole file for writes, and several connections can cause visibility issues after migrations. `journal_mode: :delete` keeps the database in a single file on the volume instead of using a write-ahead log.
+
+### Migrations
+
+The app migrates its own database every time it boots, before it starts serving requests (`Ecto.Migrator` in `lib/triviaBuzzer/application.ex`, active only inside a release). There is no `release_command` in `fly.toml`: Fly.io runs release commands on a temporary machine that does not have the `/data` volume, so a migration there would never reach the real database.
+
+`/app/bin/migrate` still exists for manual use over `fly ssh console`.
 
 ### Fly.io Configuration (`fly.toml`)
 
@@ -86,10 +93,24 @@ The pool size is deliberately `1`: SQLite locks the whole file for writes, and s
   PHX_HOST = "triviabuzzer.fly.dev"
   PORT = "8080"
   PHX_SERVER = "true"
-
-[deploy]
-  release_command = "/app/bin/migrate"
+  TRUSTED_PROXY_HOPS = "2"
 ```
+
+`TRUSTED_PROXY_HOPS` tells the app how many proxies are in front of it, so that rate limits apply to the real visitor address: `2` when Cloudflare sits in front of Fly.io (the current setup for `trivia-buzzer.com`), `1` for Fly.io alone. If it is set too low, all visitors arriving through the same proxy share one limit; if it is set too high, a visitor can dodge the limits by sending a made-up `X-Forwarded-For` header.
+
+### Docker Image (`Dockerfile`)
+
+The image is built with Elixir 1.17.3 on Erlang/OTP 27 (the versions are the `ARG`s at the top of the `Dockerfile`) and runs on a slim Debian image that contains only the release. The entrypoint (`docker-init.sh`) starts as root just long enough to hand the `/data` volume to the unprivileged `nobody` user, then runs the app as that user.
+
+## Rate Limits and Caps
+
+To keep the small SQLite volume from being filled and game codes from being guessed in bulk:
+
+- A visitor can create 20 games per hour.
+- A visitor can try 20 wrong game codes per minute (correct codes are never counted, so a whole classroom behind one address can join).
+- A game holds at most 200 players and 50 teams.
+
+The two rate limits can be changed in config (`config :trivia_buzzer, TriviaBuzzer.RateLimiter, limits: [...]`). Counters are kept in memory on the single machine and reset when it restarts.
 
 ## Cleanup Scheduler
 
@@ -104,12 +125,14 @@ The app includes a cleanup scheduler that runs about one minute after the app st
 
 The endpoint (`lib/triviaBuzzer_web/endpoint.ex`) sets these response headers:
 
-- `content-security-policy`: limits scripts, styles, frames and connections to the app itself and the services it uses (Cloudflare Web Analytics, Google Fonts, Ko-fi). Add new third-party origins here. It is not set on static files.
+- `content-security-policy`: limits scripts, styles, frames and connections to the app itself and the services it uses (Cloudflare Web Analytics, Ko-fi). Inline scripts and styles only run if they carry the per-request nonce from the header; the app itself has none. Add new third-party origins here. It is not set on static files.
 - `referrer-policy`: `strict-origin-when-cross-origin`, so the admin token in `/admin/...` URLs is not sent to other sites
 - `permissions-policy`: turns off the camera, microphone, geolocation, payment and USB features
 - `strict-transport-security`: `max-age=31536000`, only on HTTPS responses
 
 **Note**: Once a browser has received the `strict-transport-security` header, it only uses HTTPS for that host for a year. Keep HTTPS working on every host that serves the app.
+
+The session cookie is marked `Secure` in production (`secure_session_cookie` in `config/prod.exs`), so browsers only send it over HTTPS.
 
 Redirecting HTTP to HTTPS is done by Fly.io (`force_https` in `fly.toml`), not by the app, so that Fly.io's plain HTTP check of `/health` keeps working.
 
@@ -120,14 +143,14 @@ Redirecting HTTP to HTTPS is done by Fly.io (`force_https` in `fly.toml`), not b
 1. **Check logs**: `fly logs`
 2. **Verify volume is attached**: `fly volumes list`
 3. **Check environment variables**: `fly secrets list`
-4. **Test locally**: Run `MIX_ENV=prod mix phx.server` to test production config
+4. **Test locally**: Run `MIX_ENV=prod mix phx.server` to test production config. Over plain `http://localhost` the browser will not send the `Secure` session cookie, so LiveView pages cannot connect; set `secure_session_cookie: false` in `config/prod.exs` on your machine for that test, or build and run the Docker image behind HTTPS.
 
 ### Common Issues:
 
 - **Database file permissions**: Ensure the `/data` directory is writable
 - **Volume not mounted**: Verify volume exists with `fly volumes list`
 - **Port binding issues**: Ensure `PHX_SERVER=true` is set
-- **Migration failures**: Check logs for SQLite-specific errors
+- **Migration failures**: The app stops during boot if a migration fails; check `fly logs` for the SQLite error
 
 ### Viewing Database Content
 
@@ -145,7 +168,7 @@ SELECT * FROM games;
 
 ## Monitoring
 
-- **Health endpoint**: `https://triviabuzzer.fly.dev/health`
+- **Health endpoint**: `https://triviabuzzer.fly.dev/health` returns 200 when the web server is up and the database answers a query, and 503 when the database cannot be reached
 - **Fly.io dashboard**: Monitor machine status and logs
 - **Volume usage**: Check volume size with `fly volumes list`
 - **Database stats**: After each run, the cleanup scheduler logs how many games it removed and how many remain
