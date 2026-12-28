@@ -8,10 +8,13 @@ defmodule TriviaBuzzerWeb.Endpoint do
     store: :cookie,
     key: "_triviaBuzzer_key",
     signing_salt: "Mqs8EwNl",
-    same_site: "Lax"
+    same_site: "Lax",
+    # Only sent over HTTPS in production (set in config/prod.exs).
+    secure: Application.compile_env(:trivia_buzzer, :secure_session_cookie, false)
   ]
 
-  socket "/live", Phoenix.LiveView.Socket, websocket: [connect_info: [session: @session_options]]
+  socket "/live", Phoenix.LiveView.Socket,
+    websocket: [connect_info: [:peer_data, :x_headers, session: @session_options]]
 
   # Runs before Plug.Static so that static files get these headers too.
   plug :put_security_headers
@@ -83,24 +86,32 @@ defmodule TriviaBuzzerWeb.Endpoint do
   end
 
   defp put_content_security_policy(conn, _opts) do
-    csp = [
-      "default-src 'self'",
-      # Allow Cloudflare Web Analytics scripts
-      "script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com",
-      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-      "font-src 'self' https://fonts.gstatic.com",
-      "img-src 'self' data: https:",
-      # Allow embedding Ko-fi widget iframe
-      "frame-src 'self' https://ko-fi.com https://*.ko-fi.com",
-      # Allow connections to Cloudflare analytics endpoints. ws:/wss: are listed because
-      # older Safari versions do not match 'self' to the LiveView websocket.
-      "connect-src 'self' wss: ws: https://cloudflareinsights.com https://*.cloudflareinsights.com",
-      "base-uri 'self'",
-      "form-action 'self'",
-      "object-src 'none'",
-      "frame-ancestors 'none'"
-    ] |> Enum.join("; ")
+    # Inline scripts and styles only run with this per-request nonce. The app has
+    # none of its own; the dev dashboard and Cloudflare's injected snippets use it.
+    nonce = 18 |> :crypto.strong_rand_bytes() |> Base.url_encode64(padding: false)
 
-    Plug.Conn.put_resp_header(conn, "content-security-policy", csp)
+    csp =
+      [
+        "default-src 'self'",
+        # Allow Cloudflare Web Analytics scripts
+        "script-src 'self' 'nonce-#{nonce}' https://static.cloudflareinsights.com",
+        "style-src 'self' 'nonce-#{nonce}'",
+        "font-src 'self'",
+        "img-src 'self' data: https:",
+        # Allow embedding Ko-fi widget iframe
+        "frame-src 'self' https://ko-fi.com https://*.ko-fi.com",
+        # Allow connections to Cloudflare analytics endpoints. ws:/wss: are listed because
+        # older Safari versions do not match 'self' to the LiveView websocket.
+        "connect-src 'self' wss: ws: https://cloudflareinsights.com https://*.cloudflareinsights.com",
+        "base-uri 'self'",
+        "form-action 'self'",
+        "object-src 'none'",
+        "frame-ancestors 'none'"
+      ]
+      |> Enum.join("; ")
+
+    conn
+    |> Plug.Conn.assign(:csp_nonce, nonce)
+    |> Plug.Conn.put_resp_header("content-security-policy", csp)
   end
 end

@@ -25,7 +25,7 @@ if config_env() == :prod do
   # Uses /data directory which will be mounted as a Fly.io volume
   # The volume mount creates the directory automatically - we don't need to create it
   database_path = "/data/trivia_buzzer.db"
-  
+
   # SQLite works best with pool_size: 1 due to file locking and connection isolation
   # Multiple connections can cause visibility issues where tables created by migrations
   # aren't immediately visible to other connections in the pool
@@ -33,6 +33,9 @@ if config_env() == :prod do
   config :trivia_buzzer, TriviaBuzzer.Repo,
     database: database_path,
     pool_size: String.to_integer(System.get_env("POOL_SIZE") || "1"),
+    # The rollback journal instead of WAL: one file on the volume, and every
+    # connection sees a migration's tables immediately.
+    journal_mode: :delete,
     queue_target: 5_000,
     queue_interval: 1_000,
     timeout: 30_000
@@ -48,6 +51,11 @@ if config_env() == :prod do
       environment variable SECRET_KEY_BASE is missing.
       You can generate one by calling: mix phx.gen.secret
       """
+
+  # How many proxies sit in front of the app; used to find the real client
+  # address for rate limiting. 1 = Fly.io only, 2 = Cloudflare in front of Fly.io.
+  config :trivia_buzzer,
+    trusted_proxy_hops: String.to_integer(System.get_env("TRUSTED_PROXY_HOPS") || "1")
 
   host = System.get_env("PHX_HOST") || "example.com"
   port = String.to_integer(System.get_env("PORT") || "4000")
@@ -68,22 +76,4 @@ if config_env() == :prod do
       "https://trivia-buzzer.com",
       "https://www.trivia-buzzer.com"
     ]
-
-  # ## Configuring the mailer
-  #
-  # In production you need to configure the mailer to use a different adapter.
-  # Also, you may need to configure the Swoosh API client of your choice if you
-  # are not using SMTP. Here is an example of the configuration:
-  #
-  #     config :triviaBuzzer, TriviaBuzzer.Mailer,
-  #       adapter: Swoosh.Adapters.Mailgun,
-  #       api_key: System.get_env("MAILGUN_API_KEY"),
-  #       domain: System.get_env("MAILGUN_DOMAIN")
-  #
-  # For this example you need include a HTTP client required by Swoosh API client.
-  # Swoosh supports Hackney and Finch out of the box:
-  #
-  #     config :swoosh, :api_client, Swoosh.ApiClient.Hackney
-  #
-  # See https://hexdocs.pm/swoosh/Swoosh.html#module-installation for details.
 end

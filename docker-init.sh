@@ -1,10 +1,12 @@
 #!/bin/sh
 set -e
 
-# Fix permissions
-mkdir -p /data
-chown -R nobody:nogroup /data 2>/dev/null || true
-chmod -R 755 /data 2>/dev/null || true
+# The SQLite database lives in /data, a volume that is mounted owned by root.
+# Hand it to the app user, then drop root for good.
+if [ "$(id -u)" = "0" ]; then
+  mkdir -p /data
+  chown -R nobody:nogroup /data
+  exec setpriv --reuid=nobody --regid=nogroup --clear-groups "$@"
+fi
 
-# Execute the command (run as current user - root in Fly.io)
 exec "$@"

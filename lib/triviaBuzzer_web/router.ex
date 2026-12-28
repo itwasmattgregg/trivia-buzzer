@@ -5,7 +5,7 @@ defmodule TriviaBuzzerWeb.Router do
     plug :accepts, ["html"]
     plug :fetch_session
     plug :fetch_live_flash
-    plug :put_root_layout, {TriviaBuzzerWeb.LayoutView, :root}
+    plug :put_root_layout, html: {TriviaBuzzerWeb.LayoutView, :root}
     plug :protect_from_forgery
     plug :put_secure_browser_headers
   end
@@ -62,19 +62,9 @@ defmodule TriviaBuzzerWeb.Router do
     scope "/" do
       pipe_through :browser
 
-      live_dashboard "/dashboard", metrics: TriviaBuzzerWeb.Telemetry
-    end
-  end
-
-  # Enables the Swoosh mailbox preview in development.
-  #
-  # Note that preview only shows emails that were sent by the same
-  # node running the Phoenix server.
-  if Mix.env() == :dev do
-    scope "/dev" do
-      pipe_through :browser
-
-      forward "/mailbox", Plug.Swoosh.MailboxPreview
+      live_dashboard "/dashboard",
+        metrics: TriviaBuzzerWeb.Telemetry,
+        csp_nonce_assign_key: :csp_nonce
     end
   end
 end

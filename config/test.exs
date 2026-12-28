@@ -20,11 +20,8 @@ config :trivia_buzzer, TriviaBuzzerWeb.Endpoint,
 # Don't run the periodic cleanup against the SQL sandbox.
 config :trivia_buzzer, TriviaBuzzer.Scheduler.CleanupScheduler, enabled: false
 
-# In test we don't send emails.
-config :trivia_buzzer, TriviaBuzzer.Mailer, adapter: Swoosh.Adapters.Test
-
 # Print only warnings and errors during test
-config :logger, level: :warn
+config :logger, level: :warning
 
 # Initialize plugs at runtime for faster test compilation
 config :phoenix, :plug_init_mode, :runtime

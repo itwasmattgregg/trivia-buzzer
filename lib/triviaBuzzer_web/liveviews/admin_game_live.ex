@@ -7,6 +7,9 @@ defmodule TriviaBuzzerWeb.AdminGameLive do
   # The point changes the UI offers.
   @point_steps [1, 5]
 
+  # A cap on how many teams one game can hold.
+  @max_teams 50
+
   # SQLite's largest integer; anything above it cannot be a real id.
   @max_id 9_223_372_036_854_775_807
 
@@ -110,7 +113,17 @@ defmodule TriviaBuzzerWeb.AdminGameLive do
 
   @impl true
   def handle_event("create_team", %{"team_name" => team_name}, socket) do
-    case Teams.create_team(%{name: team_name, game_id: socket.assigns.game.id}) do
+    game_id = socket.assigns.game.id
+
+    result =
+      if Teams.count_teams_for_game(game_id) >= @max_teams,
+        do: {:error, :too_many_teams},
+        else: Teams.create_team(%{name: team_name, game_id: game_id})
+
+    case result do
+      {:error, :too_many_teams} ->
+        {:noreply, put_flash(socket, :error, "A game can have at most #{@max_teams} teams")}
+
       {:ok, team} ->
         broadcast(socket, {:team_created, team})
         {:noreply, reload_teams(socket)}
@@ -306,9 +319,12 @@ defmodule TriviaBuzzerWeb.AdminGameLive do
                 Copy
               </button>
             </div>
-            <div class="detail-item">
-              <strong>Admin Token:</strong> 
-              <span class="admin-token"><%= @game.admin_token %></span>
+            <div class="detail-item host-key">
+              <strong>Host link:</strong>
+              <span class="host-key-note">
+                This page's address is your key to the game. Bookmark it and keep it to yourself;
+                players only need the code or the link at the bottom of this page.
+              </span>
             </div>
           </div>
           <div class="game-details" role="status" aria-live="polite">

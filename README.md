@@ -62,10 +62,16 @@ Games, along with all their players and teams, are deleted automatically about 2
 
 ## Development
 
+Requires Elixir 1.15 or later (the Docker image and CI use 1.17 on Erlang/OTP 27).
+
 ```bash
-mix test     # run the test suite
-mix format   # format the code
+mix test                      # run the test suite
+mix format                    # format the code
+mix format --check-formatted  # what CI checks
+mix hex.audit                 # look for retired packages
 ```
+
+Every push and pull request runs these checks and a Docker build in GitHub Actions (`.github/workflows/ci.yml`).
 
 Where things live:
 
