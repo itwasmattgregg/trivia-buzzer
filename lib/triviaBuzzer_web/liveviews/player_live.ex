@@ -4,130 +4,108 @@ defmodule TriviaBuzzerWeb.PlayerLive do
   alias TriviaBuzzer.{Games, Players, Teams}
   alias Phoenix.PubSub
 
+  # Signs the token a browser keeps to get its player back after a reload.
+  @token_salt "player session"
+  @token_max_age 172_800
+
+  # SQLite's largest integer; anything above it cannot be a real id.
+  @max_id 9_223_372_036_854_775_807
+
   @impl true
   def mount(%{"game_code" => game_code} = params, _session, socket) do
+    socket =
+      assign(socket,
+        game: nil,
+        player: nil,
+        winner: nil,
+        teams: [],
+        game_code: Games.normalize_game_code(game_code),
+        player_name: player_name_param(params)
+      )
+
     case Games.get_game_by_code(game_code) do
       nil ->
-        {:ok, 
-          socket
-          |> assign(game: nil, player: nil, game_code: game_code, player_name: "", show_game_not_found: true)
-        }
+        {:ok, socket}
+
       game ->
-        PubSub.subscribe(TriviaBuzzer.PubSub, "game:#{game.id}")
-        # Check if player_name is in URL params (from form submission)
-        player_name = Map.get(params, "player_name", "")
-        
-        # Check if there's a stored player ID for this game
-        stored_player_id = Map.get(params, "stored_player_id")
-        
-        teams = Teams.list_teams_for_game(game.id)
-        socket = assign(socket, 
-          game: game, 
-          player: nil, 
-          game_code: game_code, 
-          player_name: player_name,
-          teams: teams,
-          show_game_not_found: false
-        )
-        
-        # First, try to load existing player from stored ID
-        if stored_player_id do
-          case Players.get_player(stored_player_id) do
-            nil ->
-              # Stored player doesn't exist anymore, continue with normal flow
-              socket = handle_player_join(socket, player_name)
-              {:ok, socket}
-            existing_player ->
-              # Verify the player belongs to this game
-              if existing_player.game_id == game.id do
-                IO.inspect("Restored existing player: #{existing_player.name}")
-                {:ok, assign(socket, player: existing_player, player_name: existing_player.name)}
-              else
-                # Player belongs to different game, continue with normal flow
-                socket = handle_player_join(socket, player_name)
-                {:ok, socket}
-              end
-          end
-        else
-          # No stored player, proceed with normal join flow
-          socket = handle_player_join(socket, player_name)
-          {:ok, socket}
-        end
+        # Subscribe before loading the rest, so no change slips in between.
+        if connected?(socket), do: PubSub.subscribe(TriviaBuzzer.PubSub, "game:#{game.id}")
+        socket = socket |> assign_game(Games.get_game(game.id)) |> reload_teams()
+        {:ok, maybe_auto_join(socket)}
     end
+  end
+
+  # Without a game there is nothing to join; only forget a leftover player token.
+  @impl true
+  def handle_event("restore_player", _params, %{assigns: %{game: nil}} = socket) do
+    {:noreply, clear_player_token(socket)}
+  end
+
+  @impl true
+  def handle_event(_event, _params, %{assigns: %{game: nil}} = socket), do: {:noreply, socket}
+
+  # Already joined, e.g. the form was submitted twice.
+  @impl true
+  def handle_event("join_game", _params, %{assigns: %{player: %{}}} = socket) do
+    {:noreply, socket}
   end
 
   @impl true
   def handle_event("join_game", %{"player_name" => name}, socket) do
-    IO.inspect("Join game event received with name: #{name}")
-    case Players.create_player(%{
-      name: name,
-      game_id: socket.assigns.game.id
-    }) do
-      {:ok, player} ->
-        IO.inspect("Player created successfully: #{player.name}")
-        IO.inspect("Broadcasting player_joined event for: #{player.name}")
-        PubSub.broadcast(TriviaBuzzer.PubSub, "game:#{socket.assigns.game.id}", {:player_joined, player})
-        {:noreply, 
-          socket
-          |> assign(player: player, player_name: name)
-          |> push_event("store_player_id", %{player_id: player.id, game_code: socket.assigns.game_code})
-        }
-      {:error, changeset} ->
-        IO.inspect("Failed to create player: #{inspect(changeset)}")
-        {:noreply, put_flash(socket, :error, "Failed to join game")}
-    end
+    {:noreply, join_game(socket, name)}
   end
 
   @impl true
-  def handle_event("restore_player", %{"player_id" => player_id}, socket) do
-    case Players.get_player(player_id) do
-      nil ->
-        # Player doesn't exist anymore, continue normally
-        {:noreply, socket}
-      player ->
-        # Verify the player belongs to this game
-        if player.game_id == socket.assigns.game.id do
-          IO.inspect("Restored existing player: #{player.name}")
-          {:noreply, assign(socket, player: player, player_name: player.name)}
-        else
-          # Player belongs to different game, continue normally
-          {:noreply, socket}
-        end
+  def handle_event("restore_player", %{"token" => token}, %{assigns: %{player: nil}} = socket) do
+    case player_from_token(token, socket.assigns.game.id) do
+      nil -> {:noreply, clear_player_token(socket)}
+      player -> {:noreply, assign(socket, player: player, player_name: player.name)}
     end
   end
 
   @impl true
   def handle_event("click_buzzer", _params, socket) do
+    %{game: game, player: player} = socket.assigns
+
     cond do
-      is_nil(socket.assigns.player) ->
+      is_nil(player) ->
         {:noreply, put_flash(socket, :error, "You must join the game first")}
-      socket.assigns.game.state != "open" ->
+
+      game.state != "open" ->
         {:noreply, put_flash(socket, :error, "Buzzers are not open")}
+
       true ->
-        # Immediately update local state to prevent double-clicks
-        updated_game = %{socket.assigns.game | state: "buzzed", winner_id: socket.assigns.player.id}
-        PubSub.broadcast(TriviaBuzzer.PubSub, "game:#{socket.assigns.game.id}", {:buzzer_clicked, socket.assigns.player})
-        {:noreply, assign(socket, game: updated_game)}
+        case Games.buzz(game.id, player.id) do
+          :ok ->
+            broadcast(socket, {:buzzer_clicked, player})
+            {:noreply, assign_winner(socket, player)}
+
+          {:error, :not_open} ->
+            # Someone else was faster, or the host closed the buzzers.
+            {:noreply, assign_game(socket, Games.get_game(game.id))}
+        end
     end
   end
 
   @impl true
   def handle_event("join_team", %{"team_id" => team_id}, socket) do
+    %{game: game, player: player} = socket.assigns
+
     cond do
-      is_nil(socket.assigns.player) ->
+      is_nil(player) ->
         {:noreply, put_flash(socket, :error, "You must join the game first")}
-      socket.assigns.game.state != "locked" ->
-        {:noreply, put_flash(socket, :error, "Team switching is only allowed when buzzers are locked")}
+
+      game.state != "locked" ->
+        {:noreply,
+         put_flash(socket, :error, "Team switching is only allowed when buzzers are locked")}
+
       true ->
-        case Teams.join_team(socket.assigns.player.id, String.to_integer(team_id)) do
-          {:ok, _membership} ->
-            # Reload teams to get updated player lists
-            teams = Teams.list_teams_for_game(socket.assigns.game.id)
-            # Broadcast team update to all clients
-            PubSub.broadcast(TriviaBuzzer.PubSub, "game:#{socket.assigns.game.id}", {:team_updated})
-            {:noreply, assign(socket, teams: teams)}
-          {:error, _changeset} ->
-            {:noreply, put_flash(socket, :error, "Failed to join team")}
+        with {:ok, team_id} <- parse_id(team_id),
+             {:ok, _membership} <- Teams.join_team(game.id, player.id, team_id) do
+          broadcast(socket, {:team_updated})
+          {:noreply, reload_teams(socket)}
+        else
+          _ -> {:noreply, put_flash(socket, :error, "Failed to join team")}
         end
     end
   end
@@ -137,122 +115,215 @@ defmodule TriviaBuzzerWeb.PlayerLive do
     cond do
       is_nil(socket.assigns.player) ->
         {:noreply, put_flash(socket, :error, "You must join the game first")}
+
       socket.assigns.game.state != "locked" ->
-        {:noreply, put_flash(socket, :error, "Team switching is only allowed when buzzers are locked")}
+        {:noreply,
+         put_flash(socket, :error, "Team switching is only allowed when buzzers are locked")}
+
       true ->
         case Teams.leave_team(socket.assigns.player.id) do
           {:ok, _} ->
-            # Reload teams to get updated player lists
-            teams = Teams.list_teams_for_game(socket.assigns.game.id)
-            # Broadcast team update to all clients
-            PubSub.broadcast(TriviaBuzzer.PubSub, "game:#{socket.assigns.game.id}", {:team_updated})
-            {:noreply, assign(socket, teams: teams)}
+            broadcast(socket, {:team_updated})
+            {:noreply, reload_teams(socket)}
+
           {:error, _changeset} ->
             {:noreply, put_flash(socket, :error, "Failed to leave team")}
         end
     end
   end
 
+  # Unknown events and malformed payloads must not crash the player's view. This
+  # also ignores the raw player ids that older browsers may still have stored.
   @impl true
-  def handle_info({:game_state_changed, state}, socket) do
-    updated_game = %{socket.assigns.game | state: state}
-    {:noreply, assign(socket, game: updated_game)}
-  end
+  def handle_event(_event, _params, socket), do: {:noreply, socket}
+
+  # The game was deleted while this view was open.
+  @impl true
+  def handle_info(_message, %{assigns: %{game: nil}} = socket), do: {:noreply, socket}
 
   @impl true
-  def handle_info({:player_joined, _player}, socket) do
-    # Another player joined, we don't need to do anything special
-    {:noreply, socket}
+  def handle_info({:game_state_changed, state}, socket) do
+    game = socket.assigns.game
+
+    if state == "buzzed" do
+      {:noreply, assign(socket, game: %{game | state: state})}
+    else
+      {:noreply, assign(socket, game: %{game | state: state, winner_id: nil}, winner: nil)}
+    end
   end
 
   @impl true
   def handle_info({:buzzer_clicked, winner}, socket) do
-    updated_game = %{socket.assigns.game | state: "buzzed", winner_id: winner.id}
-    {:noreply, assign(socket, game: updated_game)}
+    {:noreply, assign_winner(socket, winner)}
   end
 
   @impl true
   def handle_info({:player_removed, player_id}, socket) do
+    socket = reload_teams(socket)
+
     # If this player was removed, kick them back to join game state
-    if socket.assigns.player && socket.assigns.player.id == String.to_integer(player_id) do
-      {:noreply, 
-        socket
-        |> assign(player: nil, player_name: "")
-        |> put_flash(:info, "You have been removed from the game")
-        |> push_event("clear_player_id", %{game_code: socket.assigns.game_code})
-      }
+    if socket.assigns.player && socket.assigns.player.id == player_id do
+      {:noreply,
+       socket
+       |> assign(player: nil, player_name: "")
+       |> put_flash(:info, "You have been removed from the game")
+       |> clear_player_token()}
     else
       {:noreply, socket}
     end
   end
 
   @impl true
-  def handle_info({:team_created, _team}, socket) do
-    teams = Teams.list_teams_for_game(socket.assigns.game.id)
-    {:noreply, assign(socket, teams: teams)}
-  end
+  def handle_info({:team_created, _team}, socket), do: {:noreply, reload_teams(socket)}
 
   @impl true
-  def handle_info({:team_deleted, _team_id}, socket) do
-    teams = Teams.list_teams_for_game(socket.assigns.game.id)
-    {:noreply, assign(socket, teams: teams)}
-  end
+  def handle_info({:team_deleted, _team_id}, socket), do: {:noreply, reload_teams(socket)}
 
   @impl true
-  def handle_info({:team_updated}, socket) do
-    teams = Teams.list_teams_for_game(socket.assigns.game.id)
-    {:noreply, assign(socket, teams: teams)}
-  end
+  def handle_info({:team_updated}, socket), do: {:noreply, reload_teams(socket)}
 
   @impl true
   def handle_info({:team_points_updated, updated_team}, socket) do
-    # Update the team in the teams list
-    updated_teams = Enum.map(socket.assigns.teams, fn team ->
-      if team.id == updated_team.id, do: updated_team, else: team
-    end)
+    # Only the points are taken over: the sender's member list may be out of date.
+    updated_teams =
+      Enum.map(socket.assigns.teams, fn team ->
+        if team.id == updated_team.id, do: %{team | points: updated_team.points}, else: team
+      end)
+
     {:noreply, assign(socket, teams: updated_teams)}
   end
 
-  # Helper function to check if a player is in a team
-  defp is_player_in_team?(nil, _team), do: false
-  defp is_player_in_team?(_player, nil), do: false
-  defp is_player_in_team?(player, team) do
-    Enum.any?(team.players, &(&1.id == player.id))
+  # Everything else, such as another player joining, needs no change here.
+  @impl true
+  def handle_info(_message, socket), do: {:noreply, socket}
+
+  defp broadcast(socket, message) do
+    PubSub.broadcast(TriviaBuzzer.PubSub, "game:#{socket.assigns.game.id}", message)
   end
 
-  # Helper function to check if a player is in any team
-  defp player_in_any_team?(nil, _teams), do: false
-  defp player_in_any_team?(_player, []), do: false
-  defp player_in_any_team?(player, teams) do
-    Enum.any?(teams, &is_player_in_team?(player, &1))
+  defp reload_teams(%{assigns: %{game: nil}} = socket), do: assign(socket, teams: [])
+
+  defp reload_teams(socket) do
+    assign(socket, teams: Teams.list_teams_for_game(socket.assigns.game.id))
   end
 
-  # Helper function to handle player joining logic
-  defp handle_player_join(socket, player_name) do
-    if player_name != "" do
-      # Auto-join if player name is provided
-      case Players.create_player(%{
-        name: player_name,
-        game_id: socket.assigns.game.id
-      }) do
-        {:ok, player} ->
-          IO.inspect("Broadcasting player_joined event for: #{player.name}")
-          PubSub.broadcast(TriviaBuzzer.PubSub, "game:#{socket.assigns.game.id}", {:player_joined, player})
-          socket
-          |> assign(player: player, player_name: player_name)
-          |> push_event("store_player_id", %{player_id: player.id, game_code: socket.assigns.game_code})
-        {:error, _changeset} ->
-          socket
-      end
+  # Takes over a freshly loaded game, or nil if it has been deleted meanwhile.
+  defp assign_game(socket, nil), do: assign(socket, game: nil, player: nil, winner: nil)
+
+  defp assign_game(socket, game) do
+    winner =
+      if game.state == "buzzed" && game.winner_id,
+        do: Players.get_player_in_game(game.id, game.winner_id)
+
+    assign(socket, game: game, winner: winner)
+  end
+
+  defp assign_winner(socket, winner) do
+    updated_game = %{socket.assigns.game | state: "buzzed", winner_id: winner.id}
+    assign(socket, game: updated_game, winner: winner)
+  end
+
+  # Joins right away when the link carries a name. Mount runs twice, so this waits
+  # for the live connection: a plain GET must not create players.
+  defp maybe_auto_join(%{assigns: %{game: nil}} = socket), do: socket
+
+  defp maybe_auto_join(socket) do
+    if connected?(socket) and socket.assigns.player_name != "" do
+      join_game(socket, socket.assigns.player_name)
     else
       socket
     end
   end
 
+  defp join_game(socket, name) do
+    case Players.create_player(%{name: name, game_id: socket.assigns.game.id}) do
+      {:ok, player} ->
+        broadcast(socket, {:player_joined, player})
+        token = Phoenix.Token.sign(TriviaBuzzerWeb.Endpoint, @token_salt, player.id)
+
+        socket
+        |> assign(player: player, player_name: player.name)
+        |> push_event("store_player_token", %{token: token, game_code: socket.assigns.game_code})
+        |> push_event("save_player_name", %{name: player.name})
+
+      {:error, changeset} ->
+        put_flash(socket, :error, join_game_error(changeset))
+    end
+  end
+
+  defp join_game_error(changeset) do
+    case changeset.errors[:name] do
+      {_message, opts} ->
+        case opts[:validation] do
+          :required -> "Please enter your name"
+          :length -> "Names can be at most 50 characters long"
+          _ -> "Failed to join game"
+        end
+
+      nil ->
+        "Failed to join game"
+    end
+  end
+
+  defp player_name_param(%{"player_name" => name}) when is_binary(name), do: String.trim(name)
+  defp player_name_param(_params), do: ""
+
+  # The token proves which player this browser joined as. A bare id never does.
+  defp player_from_token(token, game_id) when is_binary(token) do
+    opts = [max_age: @token_max_age]
+
+    case Phoenix.Token.verify(TriviaBuzzerWeb.Endpoint, @token_salt, token, opts) do
+      {:ok, player_id} -> Players.get_player_in_game(game_id, player_id)
+      {:error, _reason} -> nil
+    end
+  end
+
+  defp player_from_token(_token, _game_id), do: nil
+
+  defp clear_player_token(socket) do
+    push_event(socket, "clear_player_token", %{game_code: socket.assigns.game_code})
+  end
+
+  defp parse_id(value) when is_binary(value) do
+    case Integer.parse(value) do
+      {id, ""} when id in 1..@max_id -> {:ok, id}
+      _ -> :error
+    end
+  end
+
+  defp parse_id(_value), do: :error
+
+  # Helper function to check if a player is in a team
+  defp is_player_in_team?(nil, _team), do: false
+  defp is_player_in_team?(_player, nil), do: false
+
+  defp is_player_in_team?(player, team) do
+    Enum.any?(team.players, &(&1.id == player.id))
+  end
+
+  # Helper function to check if a player is in any team
+  defp player_in_any_team?(player, teams) do
+    Enum.any?(teams, &is_player_in_team?(player, &1))
+  end
+
+  defp team_box_class(game, player, winner, team) do
+    [
+      "team-box",
+      is_player_in_team?(player, team) && "team-current",
+      is_player_in_team?(winner, team) && "team-winner",
+      game.state != "locked" && "team-disabled"
+    ]
+    |> Enum.filter(& &1)
+    |> Enum.join(" ")
+  end
+
+  defp points_label(1), do: "1 point"
+  defp points_label(points), do: "#{points} points"
+
   @impl true
   def render(assigns) do
     ~H"""
-    <div id="player-game-container" class="container" phx-hook="PlayerGame" data-game-code={@game_code} data-show-game-not-found={@show_game_not_found}>
+    <div id="player-game-container" class="container" phx-hook="PlayerGame" data-game-code={@game_code}>
       <div class="hero">
         <div class="hero-content">
           <h1 class="hero-title">Trivia Buzzer</h1>
@@ -280,28 +351,35 @@ defmodule TriviaBuzzerWeb.PlayerLive do
             <div class="glass-card">
               <h3>Welcome, <%= @player.name %>!</h3>
               
-              <%= if @game.state == "open" do %>
-                <div class="game-controls">
-                  <button 
-                    phx-click="click_buzzer" 
-                    class="buzzer-button"
-                    disabled={@game.state != "open"}
-                  >
-                    BUZZ!
-                  </button>
-                </div>
-              <% else %>
-                <div class="game-status">
-                  <%= if @game.state == "locked" do %>
-                    <p>Buzzers are locked. Waiting for admin to open them.</p>
-                  <% else %>
-                    <p>Buzzers are closed. Someone already buzzed!</p>
-                    <%= if @game.winner_id == @player.id do %>
-                      <p class="winner-message">You buzzed first!</p>
+              <div role="status" aria-live="polite">
+                <%= if @game.state == "open" do %>
+                  <div class="game-controls">
+                    <button 
+                      type="button"
+                      phx-click="click_buzzer" 
+                      class="buzzer-button"
+                      disabled={@game.state != "open"}
+                    >
+                      BUZZ!
+                    </button>
+                  </div>
+                <% else %>
+                  <div class="game-status">
+                    <%= if @game.state == "locked" do %>
+                      <p>Buzzers are locked. Waiting for admin to open them.</p>
+                    <% else %>
+                      <%= if @winner do %>
+                        <p class="winner-banner"><%= @winner.name %> buzzed first!</p>
+                      <% else %>
+                        <p>Buzzers are closed. Someone already buzzed!</p>
+                      <% end %>
+                      <%= if @game.winner_id == @player.id do %>
+                        <p class="winner-message">You buzzed first!</p>
+                      <% end %>
                     <% end %>
-                  <% end %>
-                </div>
-              <% end %>
+                  </div>
+                <% end %>
+              </div>
             </div>
           </div>
 
@@ -314,35 +392,42 @@ defmodule TriviaBuzzerWeb.PlayerLive do
             <% else %>
               <div class="teams-list">
                 <%= for team <- @teams do %>
-                  <div class={"team-box #{if @game.state != "locked", do: "team-disabled"}"} 
-                       phx-click={if @game.state == "locked", do: "join_team", else: nil} 
-                       phx-value-team_id={team.id}>
+                  <div class={team_box_class(@game, @player, @winner, team)}>
                     <!-- Points Badge -->
-                    <div class="team-points-badge">
+                    <div class="team-points-badge" role="img" aria-label={points_label(team.points)}>
                       <%= team.points %>
                     </div>
                     
                     <div class="team-header">
                       <h4><%= team.name %></h4>
+                      <%= if is_player_in_team?(@player, team) do %>
+                        <span class="team-current-badge">Your team</span>
+                      <% end %>
                     </div>
                     <div class="team-members">
                       <%= if length(team.players) == 0 do %>
-                        <p class="no-members">No members yet - Click to join!</p>
+                        <p class="no-members">No members yet</p>
                       <% else %>
                         <%= for player <- team.players do %>
                           <span class="team-member"><%= player.name %></span>
                         <% end %>
-                        <%= if @game.state == "locked" and not is_player_in_team?(@player, team) do %>
-                          <p class="join-hint">Click to join this team</p>
-                        <% end %>
                       <% end %>
                     </div>
+                    <%= if @game.state == "locked" and not is_player_in_team?(@player, team) do %>
+                      <button 
+                        type="button"
+                        class="btn btn-primary btn-small team-join-btn"
+                        phx-click="join_team"
+                        phx-value-team_id={team.id}
+                        aria-label={"Join team #{team.name}"}
+                      >Join team</button>
+                    <% end %>
                   </div>
                 <% end %>
               </div>
               <%= if player_in_any_team?(@player, @teams) and @game.state == "locked" do %>
                 <div class="team-actions">
-                  <button phx-click="leave_team" class="btn btn-secondary">
+                  <button type="button" phx-click="leave_team" class="btn btn-secondary">
                     Leave Current Team
                   </button>
                 </div>
@@ -353,7 +438,7 @@ defmodule TriviaBuzzerWeb.PlayerLive do
           <div class="glass-card">
             <h3>Join the game</h3>
             <p>Enter your name to join the game:</p>
-            <form phx-submit="join_game">
+            <form id="join-form" phx-submit="join_game" phx-hook="PlayerName">
               <div class="form-group">
                 <label for="player_name">Your Name:</label>
                 <input 
@@ -362,6 +447,8 @@ defmodule TriviaBuzzerWeb.PlayerLive do
                   name="player_name" 
                   value={@player_name}
                   required 
+                  maxlength="50"
+                  autocomplete="nickname"
                   class="form-control"
                   placeholder="Enter your name"
                 />
@@ -371,24 +458,13 @@ defmodule TriviaBuzzerWeb.PlayerLive do
           </div>
         <% end %>
       <% else %>
-        <div class="join-game-form">
-          <h3>Join the game</h3>
-          <p>Enter your name to join this game:</p>
-          <form phx-submit="join_game">
-            <div class="form-group">
-              <input 
-                type="text" 
-                name="player_name" 
-                placeholder="Your name" 
-                value={@player_name}
-                required 
-                class="form-control"
-                id="player_name"
-                phx-hook="PlayerName"
-              />
-              <button type="submit" class="btn btn-primary">Join Game</button>
-            </div>
-          </form>
+        <div class="glass-card not-found">
+          <h2>Game not found</h2>
+          <p>
+            We couldn't find a game with code <%= @game_code %>. Check the code with your host -
+            games are removed about a day after they are created.
+          </p>
+          <a href="/" class="btn btn-primary">Back to home</a>
         </div>
       <% end %>
     </div>
