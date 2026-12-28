@@ -56,8 +56,8 @@ config :trivia_buzzer, TriviaBuzzerWeb.Endpoint,
     patterns: [
       ~r"priv/static/.*(js|css|png|jpeg|jpg|gif|svg)$",
       ~r"priv/gettext/.*(po)$",
-      ~r"lib/triviaBuzzer_web/(live|views)/.*(ex)$",
-      ~r"lib/triviaBuzzer_web/templates/.*(eex)$"
+      ~r"lib/triviaBuzzer_web/(liveviews|views)/.*(ex)$",
+      ~r"lib/triviaBuzzer_web/templates/.*(eex|heex)$"
     ]
   ]
 
