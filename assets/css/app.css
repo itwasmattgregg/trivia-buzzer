@@ -12,7 +12,14 @@ body {
   margin: 0;
   padding: 0;
   width: 100%;
+}
+
+/* Contain the full-bleed hero (100vw is wider than the page when a classic
+   scrollbar is visible). Only on body, and `clip` where supported, so that no
+   extra scroll container is created and position: sticky keeps working. */
+body {
   overflow-x: hidden;
+  overflow-x: clip;
 }
 
 :root {
@@ -25,13 +32,18 @@ body {
   --warning: #fdcb6e;
   --danger: #e17055;
 
+  /* Text and fills with AA contrast */
+  --on-primary: #03150f; /* text on mint/green/yellow fills */
+  --danger-text: #f0957f; /* coral text on tinted coral */
+  --focus-ring: var(--primary);
+
   /* Neutrals */
   --bg-primary: #0a0a0a;
   --bg-secondary: #1a1a1a;
   --bg-tertiary: #2a2a2a;
   --text-primary: #ffffff;
   --text-secondary: #a0a0a0;
-  --text-muted: #666666;
+  --text-muted: #949494;
 
   /* Glass Effects */
   --glass-bg: rgba(255, 255, 255, 0.05);
@@ -197,7 +209,7 @@ p {
     var(--primary) 0%,
     var(--primary-dark) 100%
   );
-  color: white;
+  color: var(--on-primary);
   box-shadow: 0 4px 16px rgba(0, 212, 170, 0.3);
 }
 
@@ -220,7 +232,7 @@ p {
 
 .btn-success {
   background: linear-gradient(135deg, var(--success) 0%, #00a085 100%);
-  color: white;
+  color: var(--on-primary);
   box-shadow: 0 4px 16px rgba(0, 184, 148, 0.3);
 }
 
@@ -229,15 +241,15 @@ p {
   box-shadow: 0 8px 24px rgba(0, 184, 148, 0.4);
 }
 
-.btn-danger {
-  background: linear-gradient(135deg, var(--danger) 0%, #d63031 100%);
-  color: white;
-  box-shadow: 0 4px 16px rgba(225, 112, 85, 0.3);
+.btn-warning {
+  background: linear-gradient(135deg, var(--warning) 0%, #e9b04a 100%);
+  color: var(--on-primary);
+  box-shadow: 0 4px 16px rgba(253, 203, 110, 0.2);
 }
 
-.btn-danger:hover {
+.btn-warning:hover {
   transform: translateY(-2px);
-  box-shadow: 0 8px 24px rgba(225, 112, 85, 0.4);
+  box-shadow: 0 8px 24px rgba(253, 203, 110, 0.3);
 }
 
 .btn-large {
@@ -249,6 +261,26 @@ p {
 .btn-small {
   padding: 8px 16px;
   font-size: 0.75rem;
+}
+
+/* Compact square "×" button. Kept after the size modifiers on purpose: it is
+   used together with .btn-small and sets its own size. */
+.btn-danger {
+  background: linear-gradient(135deg, #dc2626 0%, #b91c1c 100%);
+  color: white;
+  border-radius: var(--radius-sm);
+  padding: var(--space-xs) var(--space-sm);
+  font-size: 1.25rem;
+  font-weight: 700;
+  min-width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+}
+
+.btn-danger:hover {
+  background: linear-gradient(135deg, #b91c1c 0%, #991b1b 100%);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(239, 68, 68, 0.3);
 }
 
 /* Form Elements */
@@ -264,15 +296,13 @@ p {
   border-radius: var(--radius-md);
   color: var(--text-primary);
   font-family: var(--font-family);
-  font-size: 0.875rem;
+  font-size: 1rem; /* below 16px iOS Safari zooms the page on focus */
   backdrop-filter: blur(20px);
   transition: all 0.2s ease;
 }
 
 .form-control:focus {
-  outline: none;
   border-color: var(--primary);
-  box-shadow: 0 0 0 3px rgba(0, 212, 170, 0.1);
   background: rgba(255, 255, 255, 0.08);
 }
 
@@ -400,6 +430,7 @@ label {
   box-shadow: var(--shadow-xl);
 }
 
+.action-card h2,
 .action-card h3 {
   color: var(--text-primary);
   margin-bottom: var(--space-sm);
@@ -415,7 +446,7 @@ label {
 
 /* Buzzer Button */
 .buzzer-button {
-  background: linear-gradient(135deg, var(--danger) 0%, #d63031 100%);
+  background: linear-gradient(135deg, #c9462c 0%, #c42b2c 100%);
   color: white;
   border: none;
   border-radius: 50%;
@@ -432,11 +463,22 @@ label {
   box-shadow: 0 8px 32px rgba(225, 112, 85, 0.3);
   position: relative;
   overflow: hidden;
+  flex-shrink: 0;
+  user-select: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .buzzer-button:hover:not(:disabled) {
   transform: scale(1.05);
   box-shadow: 0 12px 48px rgba(225, 112, 85, 0.4);
+}
+
+.buzzer-button:active:not(:disabled) {
+  background: linear-gradient(135deg, #a93a24 0%, #a32324 100%);
+  transform: scale(0.96);
+  box-shadow: 0 2px 12px rgba(225, 112, 85, 0.4);
+  transition-duration: 0.05s;
 }
 
 .buzzer-button:disabled {
@@ -483,7 +525,7 @@ label {
 
 .status-buzzed {
   background: rgba(225, 112, 85, 0.2);
-  color: var(--danger);
+  color: var(--danger-text);
   border: 1px solid rgba(225, 112, 85, 0.3);
 }
 
@@ -501,6 +543,7 @@ label {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: var(--space-xs);
   padding: var(--space-sm) 0;
   border-bottom: 1px solid var(--glass-border);
   transition: all 0.2s ease;
@@ -519,39 +562,18 @@ label {
   font-weight: 500;
   color: var(--text-primary);
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .winner-badge {
   background: linear-gradient(135deg, var(--success) 0%, #00a085 100%);
-  color: white;
+  color: var(--on-primary);
   padding: 4px 8px;
   border-radius: var(--radius-sm);
   font-size: 0.75rem;
   font-weight: 600;
   margin-right: var(--space-sm);
-}
-
-.btn-danger {
-  background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
-  color: white;
-  border: none;
-  border-radius: var(--radius-sm);
-  padding: var(--space-xs) var(--space-sm);
-  font-size: 1.25rem;
-  font-weight: 700;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  min-width: 32px;
-  height: 32px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.btn-danger:hover {
-  background: linear-gradient(135deg, #dc2626 0%, #b91c1c 100%);
-  transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(239, 68, 68, 0.3);
 }
 
 /* Admin Interface */
@@ -618,6 +640,14 @@ label {
   padding: 4px 8px;
   border-radius: var(--radius-sm);
   font-size: 0.875rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.game-info h2,
+.winner-name,
+.winner-team {
+  overflow-wrap: anywhere;
 }
 
 /* Game Controls */
@@ -666,7 +696,7 @@ label {
   border: 1px solid var(--glass-border);
   color: var(--text-primary);
   font-family: var(--font-mono);
-  font-size: 0.875rem;
+  min-width: 0;
 }
 
 /* Error States */
@@ -679,7 +709,90 @@ label {
   margin: var(--space-lg) 0;
 }
 
+/* Flash Messages (click to dismiss, always rendered and usually empty) */
+.alert {
+  max-width: 1200px;
+  margin: var(--space-sm) auto;
+  padding: var(--space-sm) var(--space-md);
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  border-left-width: 4px;
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+  font-weight: 500;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.alert:empty {
+  display: none;
+}
+
+.alert-info {
+  background: rgba(0, 212, 170, 0.1);
+  border-color: rgba(0, 212, 170, 0.3);
+  border-left-color: var(--primary);
+}
+
+.alert-danger {
+  background: rgba(225, 112, 85, 0.15);
+  border-color: rgba(225, 112, 85, 0.3);
+  border-left-color: var(--danger);
+}
+
+/* Pages whose <main> has no container still need a gutter */
+main:not(.container) > .alert {
+  width: calc(100% - 2 * var(--space-sm));
+}
+
+/* Not Found State */
+.not-found {
+  text-align: center;
+  margin-top: var(--space-xl);
+  margin-bottom: var(--space-xl);
+}
+
+.not-found p {
+  max-width: 45ch;
+  margin: 0 auto var(--space-lg);
+}
+
+/* Player Page */
+.player-info {
+  margin: var(--space-lg) 0;
+}
+
+.player-info h3 {
+  overflow-wrap: anywhere;
+}
+
+.join-game-form {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-xl);
+  margin: var(--space-lg) 0;
+}
+
+.join-game-form .form-control + .btn {
+  margin-top: var(--space-sm);
+}
+
 /* Winner Message */
+.winner-banner {
+  background: rgba(225, 112, 85, 0.25);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.3;
+  margin: var(--space-md) 0;
+  padding: var(--space-sm) var(--space-md);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
 .winner-message {
   color: var(--success);
   font-size: 1.5rem;
@@ -691,27 +804,31 @@ label {
 /* Responsive Design */
 @media (max-width: 768px) {
   .container {
-    padding: 0; /* Remove horizontal padding on mobile */
+    padding: 0 var(--space-sm);
   }
 
-  /* Add padding to main content areas on mobile */
+  /* LiveViews render a .container inside the layout's .container */
+  .container .container {
+    padding: 0;
+  }
+
   .glass-card,
-  .admin-header,
-  .player-header,
-  .teams-section,
-  .game-controls,
-  .waiting-state {
-    margin-left: var(--space-md);
-    margin-right: var(--space-md);
+  .action-card,
+  .game-info,
+  .share-section,
+  .join-game-form {
+    padding: var(--space-lg);
   }
 
-  /* Remove horizontal padding from glass cards containing features and steps */
+  .players-list {
+    padding: var(--space-md);
+  }
+
+  /* The features and steps bring their own padding */
   .glass-card:has(.features-grid),
   .glass-card:has(.steps) {
-    padding-left: 0;
-    padding-right: 0;
-    margin-left: 0;
-    margin-right: 0;
+    padding-left: var(--space-xs);
+    padding-right: var(--space-xs);
   }
 
   .hero-title {
@@ -747,12 +864,6 @@ label {
 @media (max-width: 480px) {
   .hero-title {
     font-size: 2rem;
-  }
-
-  .buzzer-button {
-    width: 120px;
-    height: 120px;
-    font-size: 1rem;
   }
 }
 
@@ -853,7 +964,7 @@ label {
 
 .features-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
   max-width: 800px;
   gap: var(--space-lg);
   justify-content: center;
@@ -874,7 +985,7 @@ label {
 /* Steps/How It Works */
 .steps {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
   max-width: 800px;
   gap: var(--space-lg);
   list-style: none;
@@ -899,7 +1010,7 @@ label {
     var(--primary) 0%,
     var(--primary-dark) 100%
   );
-  color: white;
+  color: var(--on-primary);
   border-radius: 50%;
   display: flex;
   align-items: center;
@@ -910,6 +1021,7 @@ label {
   box-shadow: 0 4px 16px rgba(0, 212, 170, 0.3);
 }
 
+.step h3,
 .step h4 {
   color: var(--text-primary);
   margin-bottom: var(--space-sm);
@@ -957,11 +1069,17 @@ label {
   align-items: center;
 }
 
+.team-form .btn {
+  flex-shrink: 0;
+}
+
 .team-form .form-control {
+  min-width: 0;
   margin-bottom: 0;
 }
 
-.no-teams {
+.no-teams,
+.no-players {
   text-align: center;
   padding: var(--space-xl);
   color: var(--text-secondary);
@@ -969,7 +1087,7 @@ label {
 
 .teams-list {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
   gap: var(--space-md);
   margin-bottom: var(--space-lg);
 }
@@ -991,6 +1109,7 @@ label {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: var(--space-xs);
   margin-bottom: var(--space-sm);
 }
 
@@ -999,6 +1118,8 @@ label {
   font-size: 1.125rem;
   font-weight: 600;
   margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .team-members {
@@ -1010,9 +1131,11 @@ label {
 
 .team-member {
   background: var(--primary);
-  color: white;
+  color: var(--on-primary);
   padding: 4px 8px;
   border-radius: var(--radius-sm);
+  max-width: 100%;
+  overflow-wrap: anywhere;
   font-size: 0.75rem;
   font-weight: 500;
 }
@@ -1031,8 +1154,9 @@ label {
   border: 1px solid var(--glass-border);
   border-radius: var(--radius-lg);
   padding: var(--space-lg);
-  cursor: pointer;
-  transition: all 0.3s ease;
+  display: flex;
+  flex-direction: column;
+  transition: border-color 0.2s ease;
   position: relative;
   overflow: visible; /* Allow points badge to be visible */
 }
@@ -1052,19 +1176,52 @@ label {
   z-index: -1;
   border-radius: var(--radius-lg); /* Match the parent border radius */
   overflow: hidden; /* Keep the gradient contained */
+  pointer-events: none;
 }
 
+/* The box itself is not interactive, its "Join team" button is */
 .team-box:hover {
-  transform: translateY(-4px);
+  border-color: rgba(0, 212, 170, 0.4);
+}
+
+.team-box.team-current {
+  background: rgba(0, 212, 170, 0.1);
   border-color: var(--primary);
-  box-shadow: 0 8px 32px rgba(0, 212, 170, 0.2);
+}
+
+.team-box .team-header {
+  flex-wrap: wrap;
+  margin-bottom: var(--space-lg);
+}
+
+.team-current-badge {
+  background: rgba(0, 212, 170, 0.15);
+  border: 1px solid rgba(0, 212, 170, 0.4);
+  border-radius: 999px;
+  color: var(--primary);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.4;
+  padding: 2px 10px;
+  align-self: flex-start;
+  white-space: nowrap;
+}
+
+.team-join-btn {
+  align-self: flex-start;
+  margin-top: auto;
 }
 
 .team-box .team-header h4 {
   color: var(--text-primary);
   font-size: 1.25rem;
   font-weight: 600;
-  margin: 0 0 var(--space-sm) 0;
+  margin: 0;
+}
+
+/* Team boxes are lighter than the page, muted text is too dark on them */
+.team-box .no-members {
+  color: var(--text-secondary);
 }
 
 .team-box .team-members {
@@ -1073,7 +1230,7 @@ label {
 
 .team-box .team-member {
   background: var(--primary);
-  color: white;
+  color: var(--on-primary);
   padding: 6px 12px;
   border-radius: var(--radius-sm);
   font-size: 0.875rem;
@@ -1107,7 +1264,7 @@ label {
 
 .team-winner-badge {
   background: linear-gradient(135deg, var(--success) 0%, #00a085 100%);
-  color: white;
+  color: var(--on-primary);
   padding: 4px 8px;
   border-radius: var(--radius-sm);
   font-size: 0.75rem;
@@ -1124,7 +1281,7 @@ label {
     var(--success) 0%,
     #00a085 100%
   ) !important;
-  color: white !important;
+  color: var(--on-primary) !important;
   font-weight: 600 !important;
   box-shadow: 0 2px 8px rgba(0, 184, 148, 0.3) !important;
   animation: pulse 2s infinite;
@@ -1137,17 +1294,18 @@ label {
   margin-left: var(--space-xs);
 }
 
-/* Disabled Team Styles */
-.team-disabled {
-  opacity: 0.6;
-  cursor: not-allowed !important;
-  pointer-events: none;
+/* Disabled Team Styles: only fills are dimmed, so the text stays readable */
+.team-disabled .team-member {
+  background: rgba(0, 212, 170, 0.18);
+  color: var(--text-primary);
 }
 
-.team-disabled:hover {
-  transform: none !important;
-  border-color: var(--glass-border) !important;
-  box-shadow: none !important;
+.team-disabled .team-header h4 {
+  color: var(--text-secondary);
+}
+
+.team-disabled.team-winner .team-header h4 {
+  color: var(--text-primary);
 }
 
 /* App Footer */
@@ -1167,14 +1325,14 @@ label {
 
 .app-footer a {
   color: var(--primary);
-  text-decoration: none;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
   font-weight: 500;
   transition: color 0.2s ease;
 }
 
 .app-footer a:hover {
-  color: var(--primary-dark);
-  text-decoration: underline;
+  color: var(--text-primary);
 }
 
 /* SEO and Accessibility */
@@ -1191,11 +1349,26 @@ label {
 }
 
 /* Focus styles for accessibility */
-button:focus,
-input:focus,
-a:focus {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible,
+[tabindex]:focus-visible,
+.btn:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 3px;
+}
+
+.form-control:focus-visible {
+  outline-width: 2px;
+  outline-offset: 1px;
+}
+
+.buzzer-button:focus-visible {
+  outline: 4px solid var(--text-primary);
+  outline-offset: 4px;
 }
 
 /* Skip to content link */
@@ -1204,7 +1377,7 @@ a:focus {
   top: -9999px;
   left: 6px;
   background: var(--primary);
-  color: white;
+  color: var(--on-primary);
   padding: 8px;
   text-decoration: none;
   border-radius: 4px;
@@ -1220,7 +1393,7 @@ a:focus {
   position: fixed;
   top: 20px;
   right: 20px;
-  background: var(--glass-bg);
+  background: rgba(26, 26, 26, 0.95);
   backdrop-filter: blur(20px);
   border: 1px solid var(--glass-border);
   border-radius: var(--radius-lg);
@@ -1287,7 +1460,7 @@ a:focus {
   margin: var(--space-md) 0;
   padding: var(--space-md);
   background: rgba(255, 255, 255, 0.1);
-  border-radius: var(--border-radius);
+  border-radius: var(--radius-md);
   border: 1px solid rgba(255, 255, 255, 0.2);
 }
 
@@ -1307,10 +1480,11 @@ a:focus {
   font-size: 1.2em;
   font-weight: bold;
   color: var(--primary);
-  background: rgba(255, 255, 255, 0.2);
+  background: rgba(0, 0, 0, 0.3);
   padding: var(--space-xs) var(--space-sm);
-  border-radius: var(--border-radius-sm);
+  border-radius: var(--radius-sm);
   min-width: 2em;
+  flex-shrink: 0;
   text-align: center;
 }
 
@@ -1324,6 +1498,7 @@ a:focus {
   font-size: 0.8em;
   padding: var(--space-xs) var(--space-sm);
   min-width: 2.5em;
+  min-height: 32px;
 }
 
 /* Player view points badge */
@@ -1332,15 +1507,91 @@ a:focus {
   top: -8px;
   right: -8px;
   background: linear-gradient(135deg, var(--primary), var(--primary-dark));
-  color: white;
-  border-radius: 50%;
-  width: 24px;
-  height: 24px;
+  color: var(--on-primary);
+  border-radius: 999px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 0.7em;
+  font-size: 0.8rem;
+  line-height: 1;
   font-weight: bold;
   border: 2px solid white;
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+}
+
+/* Teams on small screens (after the base team styles, which they override) */
+@media (max-width: 768px) {
+  .teams-section {
+    padding: var(--space-md);
+  }
+
+  .team-join-btn {
+    align-self: stretch;
+  }
+}
+
+@media (max-width: 480px) {
+  .team-form .form-group {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-sm);
+  }
+
+  /* Name and delete button on one line, winner badge below them */
+  .team-item .team-header {
+    flex-wrap: wrap;
+  }
+
+  .team-item .team-header h4 {
+    flex: 1 1 60%;
+  }
+
+  .team-item .team-winner-badge {
+    order: 1;
+  }
+
+  .team-points {
+    padding: var(--space-sm);
+  }
+}
+
+/* Comfortable targets on touch screens */
+@media (pointer: coarse) {
+  .btn-danger,
+  .points-controls .btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .team-join-btn {
+    min-height: 44px;
+  }
+}
+
+/* Reduced motion: keep state changes, drop movement */
+@media (prefers-reduced-motion: reduce) {
+  .fade-in,
+  .pulse,
+  .winner-player {
+    animation: none;
+  }
+
+  .btn:before {
+    display: none;
+  }
+
+  .btn:hover,
+  .action-card:hover,
+  .buzzer-button:hover:not(:disabled),
+  .buzzer-button:active:not(:disabled) {
+    transform: none;
+  }
+
+  .toast {
+    transform: none;
+    transition: opacity 0.3s ease;
+  }
 }

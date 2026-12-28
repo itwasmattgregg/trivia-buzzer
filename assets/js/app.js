@@ -28,7 +28,7 @@ import topbar from '../vendor/topbar';
 
 let csrfToken = document
   .querySelector("meta[name='csrf-token']")
-  .getAttribute('content');
+  ?.getAttribute('content');
 
 // Show progress bar on live navigation and form submits
 topbar.config({
@@ -43,164 +43,53 @@ window.addEventListener('phx:page-loading-stop', (info) => topbar.hide());
 // >> liveSocket.enableLatencySim(1000)  // enabled for duration of browser session
 // >> liveSocket.disableLatencySim()
 
-// Local Storage Management
-const PlayerStorage = {
-  // Save player name to local storage
-  savePlayerName: (name) => {
-    if (name && name.trim()) {
-      localStorage.setItem('trivia_buzzer_player_name', name.trim());
-    }
-  },
-
-  // Get player name from local storage
-  getPlayerName: () => {
-    return localStorage.getItem('trivia_buzzer_player_name') || '';
-  },
-
-  // Clear player name from local storage
-  clearPlayerName: () => {
-    localStorage.removeItem('trivia_buzzer_player_name');
-  },
-
-  // Save player ID for a specific game
-  savePlayerId: (gameCode, playerId) => {
-    if (gameCode && playerId) {
-      localStorage.setItem(
-        `trivia_buzzer_player_id_${gameCode}`,
-        playerId.toString()
-      );
-    }
-  },
-
-  // Get player ID for a specific game
-  getPlayerId: (gameCode) => {
-    return localStorage.getItem(`trivia_buzzer_player_id_${gameCode}`) || null;
-  },
-
-  // Clear player ID for a specific game
-  clearPlayerId: (gameCode) => {
-    localStorage.removeItem(`trivia_buzzer_player_id_${gameCode}`);
-  },
-
-  // Clear all player data
-  clearAll: () => {
-    localStorage.removeItem('trivia_buzzer_player_name');
-    // Clear all player IDs (we'll iterate through keys)
-    Object.keys(localStorage).forEach((key) => {
-      if (key.startsWith('trivia_buzzer_player_id_')) {
-        localStorage.removeItem(key);
-      }
-    });
-  },
-};
-
-// Expose to window for LiveView hooks
-window.PlayerStorage = PlayerStorage;
-
-// LiveView hooks for local storage
-const Hooks = {
-  // Hook to save player name when joining a game
-  PlayerName: {
-    mounted() {
-      // Auto-fill player name from local storage
-      const playerNameInput = this.el.querySelector('#player_name');
-      if (playerNameInput) {
-        const savedName = PlayerStorage.getPlayerName();
-        if (savedName) {
-          playerNameInput.value = savedName;
-        }
-      }
-
-      // Handle saving player name when joining game
-      this.handleEvent('save_player_name', (data) => {
-        PlayerStorage.savePlayerName(data.name);
-      });
-    },
-  },
-
-  // Hook to handle player ID storage and retrieval
-  PlayerGame: {
-    mounted() {
-      // Get the game code from the URL or data attribute
-      const gameCode =
-        this.el.dataset.gameCode || window.location.pathname.split('/').pop();
-
-      // Check if we have a stored player ID for this game
-      const storedPlayerId = PlayerStorage.getPlayerId(gameCode);
-
-      if (storedPlayerId) {
-        // Send the stored player ID to the LiveView
-        this.pushEvent('restore_player', { player_id: storedPlayerId });
-      }
-
-      // Handle storing player ID when joining
-      this.handleEvent('store_player_id', (data) => {
-        PlayerStorage.savePlayerId(data.game_code, data.player_id);
-      });
-
-      // Handle clearing player ID when removed
-      this.handleEvent('clear_player_id', (data) => {
-        PlayerStorage.clearPlayerId(data.game_code);
-      });
-
-      // Show game not found toast if needed
-      if (this.el.dataset.showGameNotFound === 'true') {
-        Toast.show('Game not found. Please check the game code.', 'danger');
-      }
-    },
-  },
-};
-
-// Register hooks with LiveSocket
-let liveSocket = new LiveSocket('/live', Socket, {
-  params: { _csrf_token: csrfToken },
-  hooks: Hooks,
-});
-
-// connect if there are any LiveViews on the page
-liveSocket.connect();
-
-// expose liveSocket on window for web console debug logs and latency simulation:
-// >> liveSocket.enableDebug()
-// >> liveSocket.enableLatencySim(1000)  // enabled for duration of browser session
-// >> liveSocket.disableLatencySim()
-window.liveSocket = liveSocket;
-
-// Clean up any orphaned toasts on page load
-document.addEventListener('DOMContentLoaded', () => {
-  const existingToasts = document.querySelectorAll('.toast');
-  existingToasts.forEach((toast) => toast.remove());
-});
-
 // Toast message system
+const TOAST_ICONS = { success: '✓', info: 'ℹ', warning: '⚠', danger: '✕' };
+
+// Screen readers only announce changes inside live regions that already exist,
+// so both regions are created up front and toasts are added to them.
+const createToastRegion = (role, live) => {
+  const region = document.createElement('div');
+  region.className = 'toast-region';
+  region.setAttribute('role', role);
+  region.setAttribute('aria-live', live);
+  document.body.appendChild(region);
+  return region;
+};
+
+const toastRegions = {
+  status: createToastRegion('status', 'polite'),
+  alert: createToastRegion('alert', 'assertive'),
+};
+
 const Toast = {
   show: (message, type = 'info', duration = 3000) => {
+    const toastType = Object.keys(TOAST_ICONS).includes(type) ? type : 'info';
+
     // Remove any existing toasts
-    const existingToasts = document.querySelectorAll('.toast');
-    existingToasts.forEach((toast) => toast.remove());
+    document.querySelectorAll('.toast').forEach((toast) => toast.remove());
 
-    // Create toast element
+    // Build with textContent, never innerHTML: messages may come from the server
+    const icon = document.createElement('span');
+    icon.className = 'toast-icon';
+    icon.setAttribute('aria-hidden', 'true');
+    icon.textContent = TOAST_ICONS[toastType];
+
+    const text = document.createElement('span');
+    text.className = 'toast-message';
+    text.textContent = message;
+
+    const content = document.createElement('div');
+    content.className = 'toast-content';
+    content.append(icon, text);
+
     const toast = document.createElement('div');
-    toast.className = `toast ${type}`;
-
-    const icon =
-      type === 'success'
-        ? '✓'
-        : type === 'info'
-        ? 'ℹ'
-        : type === 'warning'
-        ? '⚠'
-        : '✕';
-
-    toast.innerHTML = `
-      <div class="toast-content">
-        <span class="toast-icon">${icon}</span>
-        <span class="toast-message">${message}</span>
-      </div>
-    `;
+    toast.className = `toast ${toastType}`;
+    toast.appendChild(content);
 
     // Add to page
-    document.body.appendChild(toast);
+    const region = toastType === 'danger' ? 'alert' : 'status';
+    toastRegions[region].appendChild(toast);
 
     // Trigger animation
     setTimeout(() => toast.classList.add('show'), 10);
@@ -213,46 +102,229 @@ const Toast = {
   },
 };
 
-// Copy to clipboard functionality with toast messages
-document.addEventListener('click', (e) => {
-  if (e.target.matches("[phx-click='copy_code']")) {
-    const gameCode = e.target.getAttribute('data-code');
-    navigator.clipboard
-      .writeText(gameCode)
-      .then(() => {
-        Toast.show('Game code copied to clipboard!', 'success');
-      })
-      .catch(() => {
-        Toast.show('Failed to copy game code', 'danger');
-      });
-  }
-
-  if (e.target.matches("[phx-click='copy_link']")) {
-    const gameLink = e.target.getAttribute('data-link');
-    navigator.clipboard
-      .writeText(gameLink)
-      .then(() => {
-        Toast.show('Game link copied to clipboard!', 'success');
-      })
-      .catch(() => {
-        Toast.show('Failed to copy game link', 'danger');
-      });
+// Toasts requested by the server: push_event(socket, "toast", %{message: ..., type: ...})
+window.addEventListener('phx:toast', (e) => {
+  if (e.detail && e.detail.message) {
+    Toast.show(e.detail.message, e.detail.type || 'info');
   }
 });
 
-// Handle form submissions for game joining
-document.addEventListener('submit', (e) => {
-  if (e.target.matches('form[phx-submit="join_game"]')) {
-    // Store the form data to check later if redirect happened
-    const formData = new FormData(e.target);
-    const gameCode = formData.get('game_code');
+// Local Storage Management
+const PLAYER_NAME_KEY = 'trivia_buzzer_player_name';
+const PLAYER_TOKEN_PREFIX = 'trivia_buzzer_player_token_';
+const LEGACY_PLAYER_ID_PREFIX = 'trivia_buzzer_player_id_';
 
-    // Set a timeout to check if redirect happened
-    setTimeout(() => {
-      // If we're still on the same page, the game wasn't found
-      if (window.location.pathname === '/' && gameCode) {
-        Toast.show('Game not found. Please check the game code.', 'danger');
-      }
-    }, 100);
+// Reading window.localStorage or window.sessionStorage throws when the browser
+// blocks storage. LiveView needs both to connect, so fall back to a store that
+// lasts as long as the page.
+const memoryStorage = () => {
+  const items = new Map();
+  return {
+    getItem: (key) => (items.has(key) ? items.get(key) : null),
+    setItem: (key, value) => items.set(key, String(value)),
+    removeItem: (key) => items.delete(key),
+  };
+};
+
+const browserStorage = (name) => {
+  try {
+    return window[name] || memoryStorage();
+  } catch (_error) {
+    return memoryStorage();
   }
+};
+
+const localStore = browserStorage('localStorage');
+const sessionStore = browserStorage('sessionStorage');
+
+// Individual calls can fail too, for example when the quota is zero or used up.
+// Remembering the player is a convenience, so carry on without it.
+const withStorage = (callback) => {
+  try {
+    return callback(localStore);
+  } catch (_error) {
+    return null;
+  }
+};
+
+const PlayerStorage = {
+  savePlayerName: (name) => {
+    if (name && name.trim()) {
+      withStorage((storage) => storage.setItem(PLAYER_NAME_KEY, name.trim()));
+    }
+  },
+
+  getPlayerName: () =>
+    withStorage((storage) => storage.getItem(PLAYER_NAME_KEY)) || '',
+
+  // The token is issued by the server and proves which player this browser is
+  savePlayerToken: (gameCode, token) => {
+    if (gameCode && token) {
+      withStorage((storage) =>
+        storage.setItem(`${PLAYER_TOKEN_PREFIX}${gameCode}`, token)
+      );
+    }
+  },
+
+  getPlayerToken: (gameCode) =>
+    withStorage((storage) =>
+      storage.getItem(`${PLAYER_TOKEN_PREFIX}${gameCode}`)
+    ),
+
+  clearPlayerToken: (gameCode) => {
+    withStorage((storage) =>
+      storage.removeItem(`${PLAYER_TOKEN_PREFIX}${gameCode}`)
+    );
+  },
+
+  // Raw player ids are no longer accepted by the server
+  removeLegacyPlayerIds: () => {
+    withStorage((storage) => {
+      Object.keys(storage)
+        .filter((key) => key.startsWith(LEGACY_PLAYER_ID_PREFIX))
+        .forEach((key) => storage.removeItem(key));
+    });
+  },
+};
+
+PlayerStorage.removeLegacyPlayerIds();
+
+// LiveView hooks for local storage
+const Hooks = {
+  // Remembers the player's name. Used on the join form.
+  PlayerName: {
+    mounted() {
+      const input = this.el.querySelector('#player_name') || this.el;
+      if (input.value === '') {
+        input.value = PlayerStorage.getPlayerName();
+      }
+
+      this.handleEvent('save_player_name', ({ name }) => {
+        PlayerStorage.savePlayerName(name);
+      });
+    },
+  },
+
+  // Restores the player's session in a game after a reload or reconnect
+  PlayerGame: {
+    mounted() {
+      this.handleEvent('store_player_token', ({ token, game_code }) => {
+        PlayerStorage.savePlayerToken(game_code, token);
+      });
+
+      this.handleEvent('clear_player_token', ({ game_code }) => {
+        PlayerStorage.clearPlayerToken(game_code);
+      });
+
+      // Also handled here because the join form, and its hook, are gone from
+      // the page once joining has succeeded
+      this.handleEvent('save_player_name', ({ name }) => {
+        PlayerStorage.savePlayerName(name);
+      });
+
+      this.restorePlayer();
+    },
+
+    reconnected() {
+      this.restorePlayer();
+    },
+
+    restorePlayer() {
+      const token = PlayerStorage.getPlayerToken(this.el.dataset.gameCode);
+      if (token) {
+        this.pushEvent('restore_player', { token });
+      }
+    },
+  },
+};
+
+// Register hooks with LiveSocket
+let liveSocket = new LiveSocket('/live', Socket, {
+  params: { _csrf_token: csrfToken },
+  hooks: Hooks,
+  localStorage: localStore,
+  sessionStorage: sessionStore,
+});
+
+// connect if there are any LiveViews on the page
+liveSocket.connect();
+
+// expose liveSocket on window for web console debug logs and latency simulation:
+// >> liveSocket.enableDebug()
+// >> liveSocket.enableLatencySim(1000)  // enabled for duration of browser session
+// >> liveSocket.disableLatencySim()
+window.liveSocket = liveSocket;
+
+// Copy to clipboard functionality with toast messages
+
+// For browsers and non-secure (http) pages without the async clipboard API.
+// Leaves the text of an adjacent input selected if copying is not possible, so
+// that it can still be copied by hand.
+const copyWithSelection = (text, button) => {
+  const field = document.createElement('textarea');
+  field.value = text;
+  field.readOnly = true;
+  field.style.position = 'fixed';
+  field.style.top = '0';
+  field.style.opacity = '0';
+  document.body.appendChild(field);
+  field.select();
+
+  let copied = false;
+  try {
+    copied = document.execCommand('copy');
+  } catch (_error) {
+    copied = false;
+  }
+
+  field.remove();
+  button.focus({ preventScroll: true });
+
+  if (!copied) {
+    const input = button.parentElement?.querySelector('input');
+    if (input) input.select();
+  }
+
+  return copied;
+};
+
+const copyText = async (text, button) => {
+  if (!text) return false;
+
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch (_error) {
+      // Permission denied or page not focused: try the fallback
+    }
+  }
+
+  return copyWithSelection(text, button);
+};
+
+const COPY_BUTTONS = [
+  {
+    selector: "[phx-click='copy_code']",
+    attribute: 'data-code',
+    success: 'Game code copied to clipboard!',
+    failure: 'Failed to copy game code',
+  },
+  {
+    selector: "[phx-click='copy_link']",
+    attribute: 'data-link',
+    success: 'Game link copied to clipboard!',
+    failure: 'Failed to copy game link',
+  },
+];
+
+document.addEventListener('click', (e) => {
+  COPY_BUTTONS.forEach(({ selector, attribute, success, failure }) => {
+    const button = e.target.closest(selector);
+    if (!button) return;
+
+    copyText(button.getAttribute(attribute), button).then((copied) => {
+      Toast.show(copied ? success : failure, copied ? 'success' : 'danger');
+    });
+  });
 });
