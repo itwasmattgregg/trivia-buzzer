@@ -1,0 +1,8 @@
+<link rel="preload" as="font" type="font/woff2" crossorigin href={Routes.static_path(@socket, "/fonts/big-shoulders-display-latin.woff2")}/>
+<link phx-track-static rel="stylesheet" href={Routes.static_path(@socket, "/assets/marketing.css")}/>
+<div class="mk">
+  <TriviaBuzzerWeb.MarketingComponents.site_header current="home" />
+  <p class="mk-flash mk-flash--info" role="alert" phx-click="lv:clear-flash" phx-value-key="info"><%= live_flash(@flash, :info) %></p>
+  <p class="mk-flash mk-flash--error" role="alert" phx-click="lv:clear-flash" phx-value-key="error"><%= live_flash(@flash, :error) %></p>
+  <%= @inner_content %>
+</div>

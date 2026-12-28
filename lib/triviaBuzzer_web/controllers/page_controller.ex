@@ -22,6 +22,15 @@ defmodule TriviaBuzzerWeb.PageController do
   end
 
   def support(conn, _params) do
-    render(conn, "support.html")
+    conn
+    |> put_layout("marketing.html")
+    |> assign(:marketing_page, "support")
+    |> assign(:page_title, "Support Trivia Buzzer - keep the buzzers free")
+    |> assign(
+      :page_description,
+      "Trivia Buzzer is free and built by one person. Chip in on Ko-fi, share it with your trivia crowd, or report a bug to help keep it running."
+    )
+    |> assign(:canonical_url, "https://trivia-buzzer.com/support")
+    |> render("support.html")
   end
 end
