@@ -63,7 +63,6 @@ defmodule TriviaBuzzer.GamesTest do
     test "reset, close and open all clear the winner", %{stale: stale} do
       for {action, state} <- [
             {&Games.reset_game/1, "locked"},
-            {&Games.close_buzzers/1, "locked"},
             {&Games.open_buzzers/1, "open"}
           ] do
         Repo.update_all(TriviaBuzzer.Games.Game, set: [state: "buzzed", winner_id: 1])
@@ -71,6 +70,20 @@ defmodule TriviaBuzzer.GamesTest do
         assert {:ok, %{state: ^state, winner_id: nil}} = action.(stale)
         assert %{state: ^state, winner_id: nil} = Games.get_game!(stale.id)
       end
+    end
+
+    test "closing locks an open game", %{stale: stale} do
+      Repo.update_all(TriviaBuzzer.Games.Game, set: [state: "open", winner_id: nil])
+
+      assert {:ok, %{state: "locked", winner_id: nil}} = Games.close_buzzers(stale)
+      assert %{state: "locked", winner_id: nil} = Games.get_game!(stale.id)
+    end
+
+    test "closing does not discard a buzz that landed first", %{stale: stale} do
+      Repo.update_all(TriviaBuzzer.Games.Game, set: [state: "buzzed", winner_id: 1])
+
+      assert {:ok, %{state: "buzzed", winner_id: 1}} = Games.close_buzzers(stale)
+      assert %{state: "buzzed", winner_id: 1} = Games.get_game!(stale.id)
     end
 
     test "return an error when the game is gone", %{stale: stale} do
