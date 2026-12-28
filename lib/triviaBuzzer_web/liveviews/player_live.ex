@@ -31,7 +31,7 @@ defmodule TriviaBuzzerWeb.PlayerLive do
         # Subscribe before loading the rest, so no change slips in between.
         if connected?(socket), do: PubSub.subscribe(TriviaBuzzer.PubSub, "game:#{game.id}")
         socket = socket |> assign_game(Games.get_game(game.id)) |> reload_teams()
-        {:ok, maybe_auto_join(socket)}
+        {:ok, socket}
     end
   end
 
@@ -221,18 +221,6 @@ defmodule TriviaBuzzerWeb.PlayerLive do
   defp assign_winner(socket, winner) do
     updated_game = %{socket.assigns.game | state: "buzzed", winner_id: winner.id}
     assign(socket, game: updated_game, winner: winner)
-  end
-
-  # Joins right away when the link carries a name. Mount runs twice, so this waits
-  # for the live connection: a plain GET must not create players.
-  defp maybe_auto_join(%{assigns: %{game: nil}} = socket), do: socket
-
-  defp maybe_auto_join(socket) do
-    if connected?(socket) and socket.assigns.player_name != "" do
-      join_game(socket, socket.assigns.player_name)
-    else
-      socket
-    end
   end
 
   defp join_game(socket, name) do
