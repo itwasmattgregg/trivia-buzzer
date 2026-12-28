@@ -69,16 +69,19 @@ defmodule TriviaBuzzerWeb.PlayerLiveTest do
       refute joined?(view)
     end
 
-    test "a player_name in the link creates exactly one player", %{conn: conn, game: game} do
+    test "a player_name in the link only pre-fills the name", %{conn: conn, game: game} do
       path = "/game/#{game.game_code}?player_name=Ada"
 
       html = conn |> get(path) |> html_response(200)
       assert html =~ ~s(value="Ada")
+
+      {:ok, view, html} = live(conn, path)
+      assert html =~ ~s(value="Ada")
+      refute joined?(view)
       assert Players.list_players_for_game(game.id) == []
 
-      {:ok, view, _html} = live(conn, path)
+      view |> form("#join-form") |> render_submit()
       assert joined?(view)
-      assert_push_event(view, "store_player_token", %{})
       assert [%{name: "Ada"}] = Players.list_players_for_game(game.id)
     end
   end
