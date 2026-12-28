@@ -124,9 +124,25 @@ defmodule TriviaBuzzer.Games do
   def open_buzzers(%Game{} = game), do: set_state(game, "open")
 
   @doc """
-  Closes the buzzers.
+  Closes the buzzers without anyone having buzzed.
+
+  Only an open game is closed. If a player buzzed a moment before the host
+  clicked, the buzz stands and the current (buzzed) game is returned instead.
   """
-  def close_buzzers(%Game{} = game), do: set_state(game, "locked")
+  def close_buzzers(%Game{id: id} = game) do
+    query = from(g in Game, where: g.id == ^id and g.state == "open")
+
+    case Repo.update_all(query, set: [state: "locked", winner_id: nil, updated_at: now()]) do
+      {1, _} ->
+        {:ok, %{game | state: "locked", winner_id: nil}}
+
+      {0, _} ->
+        case get_game(id) do
+          nil -> {:error, :not_found}
+          current -> {:ok, current}
+        end
+    end
+  end
 
   @doc """
   Resets the game state for the next question.

@@ -60,8 +60,12 @@ defmodule TriviaBuzzerWeb.AdminGameLive do
   @impl true
   def handle_event("close_buzzers", _params, socket) do
     case Games.close_buzzers(socket.assigns.game) do
-      {:ok, updated_game} ->
+      {:ok, %{state: "locked"} = updated_game} ->
         broadcast(socket, {:game_state_changed, "locked"})
+        {:noreply, assign(socket, game: updated_game)}
+
+      # Someone buzzed just before the click: the buzz stands.
+      {:ok, updated_game} ->
         {:noreply, assign(socket, game: updated_game)}
 
       {:error, _reason} ->
